@@ -1351,4 +1351,6 @@ export const plan: VenuePlan = {
   },
 
   copy,
+  // what each loading stage costs here (tools/test/load.mjs); the bar gives each its share
+  loadCosts: { engine: 170, map: 900, venue: 940, lights: 170, warm: 2230, open: 10 },
 };

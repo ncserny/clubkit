@@ -7,7 +7,7 @@ import { buildLights, type LightRig } from './lights';
 import { buildNav, type Nav } from './nav';
 import { type Crowd, setCrowdBeat, setFigureDetail } from './people';
 import type { Quality } from './quality';
-import type { Area, BuildContext, FrameName, Pt, Rect, TimeState, VenueModule, VenuePlan, Viewpoint, Zone } from './types';
+import type { Area, BuildContext, FrameName, Pt, Rect, TimeState, VenueModule, VenuePlan, Viewpoint, Zone, LoadStage } from './types';
 import { setTextureScale } from './util';
 
 export type { Zone };
@@ -51,14 +51,17 @@ function shown(o: THREE.Object3D | null) {
   return true;
 }
 
-/** Called between the stages of the build; resolves once the loader has had a frame to paint. */
-export type Step = (label: string, progress: number) => Promise<void>;
+/**
+ * Called between the stages of the build with the stage's key and the words the visitor reads;
+ * resolves once the loader has had a frame to paint (see loading.ts).
+ */
+export type Step = (stage: LoadStage, text: string) => Promise<void>;
 
 export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRenderer, venue: VenueModule, opts: { coarse: boolean; quality: Quality; step: Step }): Promise<World> {
   const { plan } = venue;
   const frame = makeFrame(plan.frame);
   setTextureScale(venue.textureScale?.[opts.quality.level] ?? 1);
-  await opts.step(plan.copy.loading.map, 0.12);
+  await opts.step('map', plan.copy.loading.map);
   // sunken ground, in world coordinates, for the city and for walking
   const worldArea = (a: { area: Area; frame?: FrameName }): Pt[] => {
     const pts: Pt[] = typeof a.area[0] === 'number' ? (([x0, z0, x1, z1]) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as Pt[])(a.area as Rect) : (a.area as Pt[]);
@@ -67,7 +70,7 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
   const sunken = { cut: (plan.outdoors.cut ?? []).map(worldArea), decks: (plan.outdoors.decks ?? []).map(worldArea) };
   const city = buildCity(venue.map, venue.surroundings, sunken);
   scene.add(city.group);
-  await opts.step(plan.copy.loading.venue, 0.4);
+  await opts.step('venue', plan.copy.loading.venue);
 
   setFigureDetail(opts.quality.figureDetail);
   const root = new THREE.Group();
@@ -94,7 +97,7 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
   const lights = ctx.light();
   scene.add(root);
   const nav = buildNav(plan, frame, city.solids, city.obstacles, sunken);
-  await opts.step(plan.copy.loading.lights, 0.72);
+  await opts.step('lights', plan.copy.loading.lights);
 
   // The soft light from all around. PMREM draws into half floats, so a phone that cannot gets a
   // plain ambient light instead, following scene.environmentIntensity as the environment would.

@@ -378,7 +378,16 @@ export interface VenuePlan {
   outdoors: Outdoors;
   show: Show;
   copy: Copy;
+  /**
+   * What each loading stage costs in this club, in milliseconds on a recent laptop at Balanced, so
+   * the loading bar gives each stage its real share. Measure with `tools/test/load.mjs`. Stages left
+   * out take the engine's defaults (see `LOAD_COSTS` in app.ts).
+   */
+  loadCosts?: Partial<Record<LoadStage, number>>;
 }
+
+/** The stages of building a club, in order: the words for each are in `Copy.loading`. */
+export type LoadStage = 'engine' | 'map' | 'venue' | 'lights' | 'warm' | 'open';
 
 /** What the engine tells a venue each frame. */
 export interface FrameState {
