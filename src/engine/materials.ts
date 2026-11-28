@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { canvasTexture, rng } from './util';
+import { speckLayer } from './paint';
 
 /**
  * Every surface is painted on a canvas at start-up: no photographs, no model
@@ -26,12 +27,15 @@ function blotches(ctx: Ctx, w: number, h: number, rand: () => number, count: num
   }
 }
 
+// the specks go into pixels and onto the canvas in one go (paint.ts), in the same random order
 function speckle(ctx: Ctx, w: number, h: number, rand: () => number, count: number, colour: (a: number) => string, size = 1.4) {
+  const layer = speckLayer(ctx, w, h);
   for (let i = 0; i < count; i++) {
-    ctx.fillStyle = colour(rand());
+    const k = colour(rand());
     const s = size * (0.4 + rand());
-    ctx.fillRect(rand() * w, rand() * h, s, s);
+    layer.add(k, rand() * w, rand() * h, s);
   }
+  layer.done();
 }
 
 /** Streaks running down from window sills and roof edges: the look of old Berlin render. */

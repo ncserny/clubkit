@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { relief } from '../../engine/materials';
+import { reliefLater } from '../../engine/relief';
+import { speckLayer } from '../../engine/paint';
 import type { Quality } from '../../engine/quality';
 import { canvasTexture, rng } from '../../engine/util';
 import { Q } from './plan';
@@ -38,12 +39,15 @@ function blotches(c: Ctx, w: number, h: number, rand: Rand, count: number, sizes
 }
 
 function speckle(c: Ctx, w: number, h: number, rand: Rand, count: number, strength: number) {
+  // into pixels and onto the canvas in one go (engine/paint.ts), in the same random order
+  const layer = speckLayer(c, w, h);
   for (let i = 0; i < count; i++) {
     const a = rand();
-    c.fillStyle = a > 0.5 ? grey(0, (a - 0.5) * strength) : grey(255, (0.5 - a) * strength);
+    const k = a > 0.5 ? grey(0, (a - 0.5) * strength) : grey(255, (0.5 - a) * strength);
     const s = 0.6 + rand() * 1.6;
-    c.fillRect(rand() * w, rand() * h, s, s);
+    layer.add(k, rand() * w, rand() * h, s);
   }
+  layer.done();
 }
 
 /**
@@ -640,7 +644,7 @@ export function makeFinishes(quality: Quality): Finishes {
         map.needsUpdate = true;
         m = new THREE.MeshStandardMaterial({ map, color: colour, roughness: o.rough ?? 0.9, metalness: o.metal ?? 0, side: THREE.DoubleSide });
         if (quality.relief && o.relief) {
-          relief(m, o.relief, 512);
+          reliefLater(m, o.relief, 512);
           m.envMapIntensity = 0.25;
         }
         materials.set(key, m);
@@ -664,7 +668,7 @@ export function makeFinishes(quality: Quality): Finishes {
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(1 / 14, 1 / 14);
       const material = new THREE.MeshStandardMaterial({ map, color: '#15252b', roughness: 0.1, metalness: 0.75 });
-      relief(material, 1.6, 512);
+      reliefLater(material, 1.6, 512);
       // the picture was only there to be read as height
       const normal = material.normalMap;
       material.map = null;

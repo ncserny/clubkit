@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { relief } from '../../engine/materials';
+import { speckLayer } from '../../engine/paint';
 import type { Quality } from '../../engine/quality';
 import { canvasTexture, rng } from '../../engine/util';
 
@@ -18,12 +19,15 @@ type Rand = () => number;
 const grey = (v: number, a = 1) => `rgba(${v},${v},${v},${a})`;
 
 function speckle(c: Ctx, w: number, h: number, rand: Rand, count: number, strength: number, size = 1.5) {
+  // into pixels and onto the canvas in one go (engine/paint.ts), in the same random order
+  const layer = speckLayer(c, w, h);
   for (let i = 0; i < count; i++) {
     const a = rand();
-    c.fillStyle = a > 0.5 ? grey(0, (a - 0.5) * strength) : grey(255, (0.5 - a) * strength);
+    const k = a > 0.5 ? grey(0, (a - 0.5) * strength) : grey(255, (0.5 - a) * strength);
     const s = size * (0.4 + rand());
-    c.fillRect(rand() * w, rand() * h, s, s);
+    layer.add(k, rand() * w, rand() * h, s);
   }
+  layer.done();
 }
 
 /** Soft patches that wrap round the edges of the tile. */

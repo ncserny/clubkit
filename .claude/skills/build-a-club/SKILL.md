@@ -64,6 +64,7 @@ If you build something another club could use, put it in `src/kit/`, export it f
 - Set `textureScale: { lite: 0.5 }` in the venue's `index.ts`: a quarter of the texture memory where it matters.
 - Draw calls cost more than triangles. Put static geometry in a stage's batch, never one mesh per part; for a figure built from many meshes, call `mergeStatic` once it is built, passing what you move one by one.
 - Measure with `tools/test/measure.mjs` (draw calls, triangles, texture memory at every viewpoint) on the Lite level before and after.
+- Keep the start quick. Give surfaces relief with `reliefLater` from `engine/relief.ts`, not `relief`, unless the normal map is handed on by cloning the texture. Paint grain through `speckLayer` from `engine/paint.ts`, not one `fillRect` per speck. Time a cold load with `tools/test/load.mjs` and put the stage costs in the plan's `loadCosts`, so the loading bar moves with the real work.
 
 ## Checking
 

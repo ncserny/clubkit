@@ -11,7 +11,9 @@ import { buildWorld, type View, type World } from './world';
 import { audioState, audioTime, isMuted, measureLoop, setInside, setMuted, setRoomTone, setTempo, startAudio, tempoOf } from './audio';
 import { applyCopy } from './copy';
 import { EYE, STEP } from './nav';
-import type { VenueModule } from './types';
+import type { LoadStage, VenueModule } from './types';
+import { createLoader, uploadTextures } from './loading';
+import { runReliefQueue } from './relief';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
@@ -46,6 +48,14 @@ const GrainShader = {
 /** How loud the room tone of a closed club is indoors, as a gain. Faint: it is there to say the sound is on, not to be listened to. */
 const ROOM_TONE = 0.05;
 
+const STAGE_ORDER: LoadStage[] = ['engine', 'map', 'venue', 'lights', 'warm', 'open'];
+/**
+ * What each loading stage costs by default, in milliseconds at Balanced: the mean of the three clubs.
+ * A venue gives its own in `plan.loadCosts`; tools/test/load.mjs and window.__cwSteps in the dev
+ * server say what they are. Only the shares matter: the bar learns the device's pace as it goes.
+ */
+const LOAD_COSTS: Record<LoadStage, number> = { engine: 160, map: 830, venue: 910, lights: 850, warm: 1350, open: 10 };
+
 export async function start(venue: VenueModule) {
   const root = document.documentElement;
   const { plan } = venue;
@@ -61,6 +71,10 @@ export async function start(venue: VenueModule) {
     root.dataset.cwState = 'fallback';
     return;
   }
+  // Reading back every shader's log is a slow round trip to the graphics process per program (about
+  // half a second over a club's start). Development and ?debug=1 keep it, so a shader that fails on
+  // a phone still shows in the Detail button.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV || new URLSearchParams(location.search).get('debug') === '1';
   const coarse = matchMedia('(pointer: coarse)').matches;
   const quality = pickQuality(renderer);
   root.dataset.cwDetail = quality.level;
@@ -75,28 +89,22 @@ export async function start(venue: VenueModule) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2500);
 
-  // The whole model is generated on the spot, which takes a moment. The work is
-  // cut into stages so the loader can show where it is and the page never looks frozen.
-  const loadBar = $('cw-load-bar');
-  const loadLabel = $('cw-load-label');
-  const loader = $('cw-loader');
-  const step = (label: string, progress: number) => {
-    if (loadLabel) loadLabel.textContent = label;
-    if (loadBar) loadBar.style.transform = `scaleX(${progress})`;
-    loader?.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
-    // two frames so the text and bar are on screen before the next heavy stage; the timeout covers a hidden tab
-    return new Promise<void>((resolve) => {
-      const t = window.setTimeout(resolve, 120);
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          window.clearTimeout(t);
-          resolve();
-        }),
-      );
-    });
-  };
+  // The whole model is generated on the spot, which takes a moment. The work is cut into stages so
+  // the loader can show where it is, and the bar gives each stage its share of the time (loading.ts).
+  const costs = { ...LOAD_COSTS, ...plan.loadCosts };
+  const loading = createLoader({
+    stages: STAGE_ORDER.map((k) => [k, costs[k]]),
+    bar: $('cw-load-bar'),
+    label: $('cw-load-label'),
+    pct: $('cw-load-pct'),
+    progress: $('cw-loader'),
+    name: plan.id,
+    devKey: '__cwSteps',
+    fetched: 0.05,
+  });
+  const step = (stage: LoadStage, text: string) => loading.step(stage, text);
   const params0 = new URLSearchParams(location.search);
-  await step('Loading the engine', 0.04);
+  await step('engine', $('cw-load-label')?.textContent || 'Loading the engine');
   const world: World = await buildWorld(scene, renderer, venue, { coarse, quality, step });
   const nav = world.nav;
 
@@ -557,7 +565,7 @@ export async function start(venue: VenueModule) {
   if (linkedTime > 0) setTime(linkedTime, true);
   urlReady = true;
 
-  await step(plan.copy.loading.warm, 0.88);
+  await step('warm', plan.copy.loading.warm);
   camera.position.copy(pos);
   // Build the shaders for every set of lights now, behind the loader, so stepping through
   // the door or up the stairs later does not freeze the picture. Two things matter here:
@@ -584,20 +592,8 @@ export async function start(venue: VenueModule) {
     }
     renderer.setRenderTarget(null);
     // Textures are normally sent to the graphics card the first time something wearing them
-    // is drawn, which is a stutter on first entering each room. Send them all now.
-    const sent = new Set<THREE.Texture>();
-    scene.traverse((o) => {
-      const mats = (o as THREE.Mesh).material;
-      for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
-        for (const value of Object.values(m)) {
-          const tex = value as THREE.Texture | null;
-          if (tex && tex.isTexture && tex.image && !sent.has(tex)) {
-            sent.add(tex);
-            renderer.initTexture(tex);
-          }
-        }
-      }
-    });
+    // is drawn, which is a stutter on first entering each room. Send them all now, a few at a time.
+    await uploadTextures(renderer, scene);
     // Draw one frame from inside each set of rooms as well: that allocates the shadow maps
     // and whatever else the first real frame there would otherwise have to set up.
     const here = pos.clone();
@@ -609,8 +605,12 @@ export async function start(venue: VenueModule) {
       draw();
       if (post && v === world.viewpoints[0]) {
         // the first viewpoint is outside, under the sky: draw it straight to the screen as well,
-        // and if that shows something the chain turns (nearly) black, the chain is broken
+        // and if that shows something the chain turns (nearly) black, the chain is broken. When the
+        // chain's frame is plainly not black there is nothing to compare: the direct frame needs a
+        // set of shader programs of its own (dozens), built on the spot, which was the longest
+        // freeze of the start. A dark frame (night, a broken phone) is still compared as before.
         const through = brightness();
+        if (through > 75) continue;
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
         const plain = brightness();
@@ -629,8 +629,11 @@ export async function start(venue: VenueModule) {
   if (!post) await compileForScreen();
   root.dataset.cwPost = post ? 'on' : 'off';
   draw();
-  await step(plan.copy.loading.open, 1);
+  await step('open', plan.copy.loading.open);
+  loading.done();
   root.dataset.cwState = 'ready';
+  // the relief of the walls and floors, drawn now that the club is open (relief.ts)
+  runReliefQueue();
   // ?tour=1 starts the tour by itself, for a screen that shows the club unattended
   if (params.get('tour') === '1') startTour();
 

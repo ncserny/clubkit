@@ -4,6 +4,17 @@ Everything notable that changes in Club Kit, newest first. The format follows [K
 
 ## [Unreleased]
 
+### Changed
+
+- **Engine: clubs open a third faster, with a loading bar that tells the truth.** Measured as a first visit to the production build in a fresh Chrome on a laptop at Balanced, old and new builds taking turns, on a busy machine (median of five): Berghain 6.7 s to 4.7 s, Ministry of Sound 6.6 s to 4.5 s, Flex 5.2 s to 3.4 s, and the longest moment the page stands still about halved (Berghain 3.7 s to 2.6 s, Ministry of Sound 1.9 s to 1.0 s, Flex 2.1 s to 1.2 s). The pictures are the same: every viewpoint of the three clubs rendered before and after differs by at most a few levels in 255. What changed:
+  - The black-picture check no longer draws the first viewpoint straight to the screen when the post-processed frame is plainly not black. That direct frame needs dozens of shader programs of its own, built on the spot, and was the longest freeze of the start. A dark frame (night, a broken phone) is still compared as before.
+  - Shader logs are read back only in development and with `?debug=1`: a round trip to the graphics process for every program.
+  - Relief (normal maps) is worked out in a worker after the club opens (`engine/relief.ts`, `reliefLater`), on Berghain and Flex. Ministry of Sound keeps `relief`, since it hands its normal maps on as clones.
+  - Grain is blended into pixels and drawn once (`engine/paint.ts`, `speckLayer`) instead of one `fillRect` with a new colour string per speck, in the engine's materials and in the Ministry of Sound and Flex textures.
+  - Textures go to the graphics card a few at a time before the first frame, instead of all in one go.
+  - The loading bar (`engine/loading.ts`) gives each stage its share of the time it really takes, from the venue's `loadCosts` in its plan, glides through long stages on the compositor so it keeps moving while the page is busy, shows a percentage, and creeps through the first few per cent while the script downloads. `buildWorld`'s step now takes a stage key and the words to show.
+- **Tests: `tools/test/load.mjs`** times a cold load of any venue, stage by stage, with the longest freeze, against the production build. `--slow` is a phone screen at Lite with the CPU slowed fourfold, `--profile` lists the slowest functions.
+
 ### Fixed
 
 - **Engine: the black-picture check is no longer fooled by the grain.** On a phone that says it can draw into half floats but cannot, the post-processing gives a black frame with only grain on it, and the check from the fix below took the grain for a picture. The start now draws the first viewpoint both ways, straight to the screen and through the chain, and drops the chain when the direct frame shows something and the chain gives less than a third of it. A phone that does not offer half floats at all now draws straight to the screen from the start (bytes clip the sky and the lights before tone mapping, and bloom and contact shadows need half floats of their own), and gets a plain ambient light in place of the room environment, whose prefiltering also draws into half floats.
