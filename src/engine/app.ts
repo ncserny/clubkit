@@ -339,8 +339,19 @@ export async function start(venue: VenueModule) {
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
+  /** The finger that turns the view on a touch screen: any touch on the right of the screen. */
+  let lookId: number | null = null;
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' && joyId !== null) return;
+    if (e.pointerType === 'touch') {
+      // as on the Wienzeile tour: the left of the screen walks, the right turns the view, so
+      // one thumb can walk while the other looks round
+      if (e.clientX < window.innerWidth * 0.45) {
+        startJoy(e, true);
+        return;
+      }
+      if (lookId !== null) return;
+      lookId = e.pointerId;
+    }
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
@@ -348,7 +359,11 @@ export async function start(venue: VenueModule) {
     begin();
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (e.pointerType === 'touch' && e.pointerId === joyId) {
+      moveJoy(e);
+      return;
+    }
+    if (!dragging || (e.pointerType === 'touch' && e.pointerId !== lookId)) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
@@ -362,7 +377,15 @@ export async function start(venue: VenueModule) {
       stopTour();
     }
   });
-  const endDrag = () => (dragging = false);
+  const endDrag = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && e.pointerId === joyId) {
+      endJoy();
+      return;
+    }
+    if (e.pointerType === 'touch' && e.pointerId !== lookId) return;
+    lookId = null;
+    dragging = false;
+  };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener(
@@ -393,35 +416,45 @@ export async function start(venue: VenueModule) {
     { passive: false },
   );
 
-  // Touch joystick
+  // Touch joystick: the ring at the bottom left, or anywhere on the left of the screen, where it
+  // then jumps to under the thumb and goes back when the thumb lifts
   const joy = $('cw-joystick');
   const knob = $('cw-knob');
   let joyId: number | null = null;
   const joyVec = new THREE.Vector2();
-  if (joy && knob) {
-    joy.addEventListener('pointerdown', (e) => {
-      joyId = e.pointerId;
-      joy.setPointerCapture(e.pointerId);
-      moveJoy(e);
-      begin();
-      flight = null;
-      stopTour();
-    });
-    const moveJoy = (e: PointerEvent) => {
-      if (e.pointerId !== joyId) return;
-      const r = joy.getBoundingClientRect();
-      const x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
-      const y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
-      joyVec.set(x, y);
-      if (joyVec.length() > 1) joyVec.normalize();
-      knob.style.transform = `translate(${joyVec.x * 28}px, ${joyVec.y * 28}px)`;
-    };
+  const joyCentre = new THREE.Vector2();
+  function startJoy(e: PointerEvent, floating: boolean) {
+    if (!joy || joyId !== null) return;
+    joyId = e.pointerId;
+    (floating && canvas ? canvas : joy).setPointerCapture(e.pointerId);
+    if (floating) {
+      joy.style.left = `${e.clientX - 48}px`;
+      joy.style.top = `${e.clientY - 48}px`;
+      joy.style.bottom = 'auto';
+    }
+    const r = joy.getBoundingClientRect();
+    joyCentre.set(r.left + r.width / 2, r.top + r.height / 2);
+    moveJoy(e);
+    begin();
+    flight = null;
+    stopTour();
+  }
+  function moveJoy(e: PointerEvent) {
+    if (!joy || !knob || e.pointerId !== joyId) return;
+    const half = joy.getBoundingClientRect().width / 2;
+    joyVec.set((e.clientX - joyCentre.x) / half, (e.clientY - joyCentre.y) / half);
+    if (joyVec.length() > 1) joyVec.normalize();
+    knob.style.transform = `translate(${joyVec.x * 28}px, ${joyVec.y * 28}px)`;
+  }
+  function endJoy() {
+    joyId = null;
+    joyVec.set(0, 0);
+    if (knob) knob.style.transform = '';
+    if (joy) joy.style.left = joy.style.top = joy.style.bottom = '';
+  }
+  if (joy) {
+    joy.addEventListener('pointerdown', (e) => startJoy(e, false));
     joy.addEventListener('pointermove', moveJoy);
-    const endJoy = () => {
-      joyId = null;
-      joyVec.set(0, 0);
-      knob.style.transform = '';
-    };
     joy.addEventListener('pointerup', endJoy);
     joy.addEventListener('pointercancel', endJoy);
   }
