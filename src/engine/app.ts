@@ -358,6 +358,27 @@ export async function start(venue: VenueModule) {
     canvas.setPointerCapture(e.pointerId);
     begin();
   });
+  // Some people expect to grab the picture: drag down and it moves down, so they look up. The
+  // switch on the start card turns both directions round, and the browser keeps the choice.
+  const invertBox = $<HTMLInputElement>('cw-invert');
+  let inverted = !!invertBox?.checked;
+  try {
+    const kept = localStorage.getItem('cw-invert');
+    if (kept !== null) inverted = kept === '1';
+  } catch {
+    /* private mode */
+  }
+  if (invertBox) {
+    invertBox.checked = inverted;
+    invertBox.addEventListener('change', () => {
+      inverted = invertBox.checked;
+      try {
+        localStorage.setItem('cw-invert', inverted ? '1' : '0');
+      } catch {
+        /* private mode */
+      }
+    });
+  }
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch' && e.pointerId === joyId) {
       moveJoy(e);
@@ -368,8 +389,8 @@ export async function start(venue: VenueModule) {
     const dy = e.clientY - lastY;
     lastX = e.clientX;
     lastY = e.clientY;
-    const s = e.pointerType === 'touch' ? 0.006 : 0.004;
-    // the view follows the hand: drag up to look up, drag right to look right
+    // the view follows the hand: drag up to look up, drag right to look right (or the other way round, see above)
+    const s = (e.pointerType === 'touch' ? 0.006 : 0.004) * (inverted ? -1 : 1);
     yaw -= dx * s;
     pitch = THREE.MathUtils.clamp(pitch - dy * s, -1.45, 1.45);
     if (Math.abs(dx) + Math.abs(dy) > 1) {
