@@ -11,7 +11,9 @@ import { buildWorld, type View, type World } from './world';
 import { audioState, audioTime, isMuted, measureLoop, setInside, setMuted, setRoomTone, setTempo, startAudio, tempoOf } from './audio';
 import { applyCopy } from './copy';
 import { EYE, STEP } from './nav';
-import type { VenueModule } from './types';
+import type { LoadStage, VenueModule } from './types';
+import { createLoader, uploadTextures } from './loading';
+import { runReliefQueue } from './relief';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
@@ -46,6 +48,14 @@ const GrainShader = {
 /** How loud the room tone of a closed club is indoors, as a gain. Faint: it is there to say the sound is on, not to be listened to. */
 const ROOM_TONE = 0.05;
 
+const STAGE_ORDER: LoadStage[] = ['engine', 'map', 'venue', 'lights', 'warm', 'open'];
+/**
+ * What each loading stage costs by default, in milliseconds at Balanced: the mean of the three clubs.
+ * A venue gives its own in `plan.loadCosts`; tools/test/load.mjs and window.__cwSteps in the dev
+ * server say what they are. Only the shares matter: the bar learns the device's pace as it goes.
+ */
+const LOAD_COSTS: Record<LoadStage, number> = { engine: 160, map: 830, venue: 910, lights: 850, warm: 1350, open: 10 };
+
 export async function start(venue: VenueModule) {
   const root = document.documentElement;
   const { plan } = venue;
@@ -61,6 +71,10 @@ export async function start(venue: VenueModule) {
     root.dataset.cwState = 'fallback';
     return;
   }
+  // Reading back every shader's log is a slow round trip to the graphics process per program (about
+  // half a second over a club's start). Development and ?debug=1 keep it, so a shader that fails on
+  // a phone still shows in the Detail button.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV || new URLSearchParams(location.search).get('debug') === '1';
   const coarse = matchMedia('(pointer: coarse)').matches;
   const quality = pickQuality(renderer);
   root.dataset.cwDetail = quality.level;
@@ -75,28 +89,22 @@ export async function start(venue: VenueModule) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2500);
 
-  // The whole model is generated on the spot, which takes a moment. The work is
-  // cut into stages so the loader can show where it is and the page never looks frozen.
-  const loadBar = $('cw-load-bar');
-  const loadLabel = $('cw-load-label');
-  const loader = $('cw-loader');
-  const step = (label: string, progress: number) => {
-    if (loadLabel) loadLabel.textContent = label;
-    if (loadBar) loadBar.style.transform = `scaleX(${progress})`;
-    loader?.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
-    // two frames so the text and bar are on screen before the next heavy stage; the timeout covers a hidden tab
-    return new Promise<void>((resolve) => {
-      const t = window.setTimeout(resolve, 120);
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          window.clearTimeout(t);
-          resolve();
-        }),
-      );
-    });
-  };
+  // The whole model is generated on the spot, which takes a moment. The work is cut into stages so
+  // the loader can show where it is, and the bar gives each stage its share of the time (loading.ts).
+  const costs = { ...LOAD_COSTS, ...plan.loadCosts };
+  const loading = createLoader({
+    stages: STAGE_ORDER.map((k) => [k, costs[k]]),
+    bar: $('cw-load-bar'),
+    label: $('cw-load-label'),
+    pct: $('cw-load-pct'),
+    progress: $('cw-loader'),
+    name: plan.id,
+    devKey: '__cwSteps',
+    fetched: 0.05,
+  });
+  const step = (stage: LoadStage, text: string) => loading.step(stage, text);
   const params0 = new URLSearchParams(location.search);
-  await step('Loading the engine', 0.04);
+  await step('engine', $('cw-load-label')?.textContent || 'Loading the engine');
   const world: World = await buildWorld(scene, renderer, venue, { coarse, quality, step });
   const nav = world.nav;
 
@@ -331,22 +339,58 @@ export async function start(venue: VenueModule) {
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
+  /** The finger that turns the view on a touch screen: any touch on the right of the screen. */
+  let lookId: number | null = null;
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' && joyId !== null) return;
+    if (e.pointerType === 'touch') {
+      // as on the Wienzeile tour: the left of the screen walks, the right turns the view, so
+      // one thumb can walk while the other looks round
+      if (e.clientX < window.innerWidth * 0.45) {
+        startJoy(e, true);
+        return;
+      }
+      if (lookId !== null) return;
+      lookId = e.pointerId;
+    }
     dragging = true;
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
     begin();
   });
+  // Some people expect to grab the picture: drag down and it moves down, so they look up. The
+  // switch on the start card turns both directions round, and the browser keeps the choice.
+  const invertBox = $<HTMLInputElement>('cw-invert');
+  let inverted = !!invertBox?.checked;
+  try {
+    const kept = localStorage.getItem('cw-invert');
+    if (kept !== null) inverted = kept === '1';
+  } catch {
+    /* private mode */
+  }
+  if (invertBox) {
+    invertBox.checked = inverted;
+    invertBox.addEventListener('change', () => {
+      inverted = invertBox.checked;
+      try {
+        localStorage.setItem('cw-invert', inverted ? '1' : '0');
+      } catch {
+        /* private mode */
+      }
+    });
+  }
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (e.pointerType === 'touch' && e.pointerId === joyId) {
+      moveJoy(e);
+      return;
+    }
+    if (!dragging || (e.pointerType === 'touch' && e.pointerId !== lookId)) return;
     const dx = e.clientX - lastX;
     const dy = e.clientY - lastY;
     lastX = e.clientX;
     lastY = e.clientY;
-    const s = e.pointerType === 'touch' ? 0.006 : 0.004;
-    // the view follows the hand: drag up to look up, drag right to look right
+    // the view follows the hand: drag up to look up, drag right to look right (or the other way round, see above)
+    const s = (e.pointerType === 'touch' ? 0.006 : 0.004) * (inverted ? -1 : 1);
     yaw -= dx * s;
     pitch = THREE.MathUtils.clamp(pitch - dy * s, -1.45, 1.45);
     if (Math.abs(dx) + Math.abs(dy) > 1) {
@@ -354,7 +398,15 @@ export async function start(venue: VenueModule) {
       stopTour();
     }
   });
-  const endDrag = () => (dragging = false);
+  const endDrag = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && e.pointerId === joyId) {
+      endJoy();
+      return;
+    }
+    if (e.pointerType === 'touch' && e.pointerId !== lookId) return;
+    lookId = null;
+    dragging = false;
+  };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener(
@@ -385,35 +437,45 @@ export async function start(venue: VenueModule) {
     { passive: false },
   );
 
-  // Touch joystick
+  // Touch joystick: the ring at the bottom left, or anywhere on the left of the screen, where it
+  // then jumps to under the thumb and goes back when the thumb lifts
   const joy = $('cw-joystick');
   const knob = $('cw-knob');
   let joyId: number | null = null;
   const joyVec = new THREE.Vector2();
-  if (joy && knob) {
-    joy.addEventListener('pointerdown', (e) => {
-      joyId = e.pointerId;
-      joy.setPointerCapture(e.pointerId);
-      moveJoy(e);
-      begin();
-      flight = null;
-      stopTour();
-    });
-    const moveJoy = (e: PointerEvent) => {
-      if (e.pointerId !== joyId) return;
-      const r = joy.getBoundingClientRect();
-      const x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
-      const y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
-      joyVec.set(x, y);
-      if (joyVec.length() > 1) joyVec.normalize();
-      knob.style.transform = `translate(${joyVec.x * 28}px, ${joyVec.y * 28}px)`;
-    };
+  const joyCentre = new THREE.Vector2();
+  function startJoy(e: PointerEvent, floating: boolean) {
+    if (!joy || joyId !== null) return;
+    joyId = e.pointerId;
+    (floating && canvas ? canvas : joy).setPointerCapture(e.pointerId);
+    if (floating) {
+      joy.style.left = `${e.clientX - 48}px`;
+      joy.style.top = `${e.clientY - 48}px`;
+      joy.style.bottom = 'auto';
+    }
+    const r = joy.getBoundingClientRect();
+    joyCentre.set(r.left + r.width / 2, r.top + r.height / 2);
+    moveJoy(e);
+    begin();
+    flight = null;
+    stopTour();
+  }
+  function moveJoy(e: PointerEvent) {
+    if (!joy || !knob || e.pointerId !== joyId) return;
+    const half = joy.getBoundingClientRect().width / 2;
+    joyVec.set((e.clientX - joyCentre.x) / half, (e.clientY - joyCentre.y) / half);
+    if (joyVec.length() > 1) joyVec.normalize();
+    knob.style.transform = `translate(${joyVec.x * 28}px, ${joyVec.y * 28}px)`;
+  }
+  function endJoy() {
+    joyId = null;
+    joyVec.set(0, 0);
+    if (knob) knob.style.transform = '';
+    if (joy) joy.style.left = joy.style.top = joy.style.bottom = '';
+  }
+  if (joy) {
+    joy.addEventListener('pointerdown', (e) => startJoy(e, false));
     joy.addEventListener('pointermove', moveJoy);
-    const endJoy = () => {
-      joyId = null;
-      joyVec.set(0, 0);
-      knob.style.transform = '';
-    };
     joy.addEventListener('pointerup', endJoy);
     joy.addEventListener('pointercancel', endJoy);
   }
@@ -557,7 +619,7 @@ export async function start(venue: VenueModule) {
   if (linkedTime > 0) setTime(linkedTime, true);
   urlReady = true;
 
-  await step(plan.copy.loading.warm, 0.88);
+  await step('warm', plan.copy.loading.warm);
   camera.position.copy(pos);
   // Build the shaders for every set of lights now, behind the loader, so stepping through
   // the door or up the stairs later does not freeze the picture. Two things matter here:
@@ -584,20 +646,8 @@ export async function start(venue: VenueModule) {
     }
     renderer.setRenderTarget(null);
     // Textures are normally sent to the graphics card the first time something wearing them
-    // is drawn, which is a stutter on first entering each room. Send them all now.
-    const sent = new Set<THREE.Texture>();
-    scene.traverse((o) => {
-      const mats = (o as THREE.Mesh).material;
-      for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
-        for (const value of Object.values(m)) {
-          const tex = value as THREE.Texture | null;
-          if (tex && tex.isTexture && tex.image && !sent.has(tex)) {
-            sent.add(tex);
-            renderer.initTexture(tex);
-          }
-        }
-      }
-    });
+    // is drawn, which is a stutter on first entering each room. Send them all now, a few at a time.
+    await uploadTextures(renderer, scene);
     // Draw one frame from inside each set of rooms as well: that allocates the shadow maps
     // and whatever else the first real frame there would otherwise have to set up.
     const here = pos.clone();
@@ -609,8 +659,12 @@ export async function start(venue: VenueModule) {
       draw();
       if (post && v === world.viewpoints[0]) {
         // the first viewpoint is outside, under the sky: draw it straight to the screen as well,
-        // and if that shows something the chain turns (nearly) black, the chain is broken
+        // and if that shows something the chain turns (nearly) black, the chain is broken. When the
+        // chain's frame is plainly not black there is nothing to compare: the direct frame needs a
+        // set of shader programs of its own (dozens), built on the spot, which was the longest
+        // freeze of the start. A dark frame (night, a broken phone) is still compared as before.
         const through = brightness();
+        if (through > 75) continue;
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
         const plain = brightness();
@@ -629,8 +683,11 @@ export async function start(venue: VenueModule) {
   if (!post) await compileForScreen();
   root.dataset.cwPost = post ? 'on' : 'off';
   draw();
-  await step(plan.copy.loading.open, 1);
+  await step('open', plan.copy.loading.open);
+  loading.done();
   root.dataset.cwState = 'ready';
+  // the relief of the walls and floors, drawn now that the club is open (relief.ts)
+  runReliefQueue();
   // ?tour=1 starts the tour by itself, for a screen that shows the club unattended
   if (params.get('tour') === '1') startTour();
 

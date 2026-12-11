@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { canvasTexture, rng } from '../../engine/util';
 import { Batch, boxAt, extrude, along, ribbon, offsetPath } from '../../engine/geom';
-import { brick, checkerPlate, dancefloor, facadeConcrete, gravel, grime, rawConcrete, relief, weatheredConcrete, windowPanes } from '../../engine/materials';
+import { brick, checkerPlate, dancefloor, facadeConcrete, gravel, grime, rawConcrete, weatheredConcrete, windowPanes } from '../../engine/materials';
+import { reliefLater } from '../../engine/relief';
 import { mapBuilding } from '../../engine/city';
 import { setFigureDetail } from '../../engine/people';
 import { beamGeometry, beamMaterial, dustCloud } from '../../engine/fx';
@@ -1122,19 +1123,20 @@ export function build(ctx: BuildContext): VenueHooks {
   world.add(wallMat, boxAt(-14, 0, -0.15, 14, 2.4, 0.15, 2.4), gw);
 
   if (Q.relief) {
-    // depth for every painted surface: board marks, render, gravel, chequer plate, brick, the worn floor
-    relief(rawMat, 1.1);
-    relief(darkMat, 1.1);
-    relief(facadeMat, 0.8);
-    relief(facadeMat2, 0.8);
-    relief(trimMat, 0.8);
-    relief(plateMat, 1.6, 256);
-    relief(floorMat, 0.9);
-    relief(panoFloor, 0.7);
-    relief(gravelMat, 1.4);
-    relief(kantineMat, 1.2);
-    relief(wallMat, 0.8);
-    for (const m of graffitiMats) relief(m, 0.9);
+    // depth for every painted surface: board marks, render, gravel, chequer plate, brick, the worn floor,
+    // drawn once the club is open (engine/relief.ts)
+    reliefLater(rawMat, 1.1);
+    reliefLater(darkMat, 1.1);
+    reliefLater(facadeMat, 0.8);
+    reliefLater(facadeMat2, 0.8);
+    reliefLater(trimMat, 0.8);
+    reliefLater(plateMat, 1.6, 256);
+    reliefLater(floorMat, 0.9);
+    reliefLater(panoFloor, 0.7);
+    reliefLater(gravelMat, 1.4);
+    reliefLater(kantineMat, 1.2);
+    reliefLater(wallMat, 0.8);
+    for (const m of graffitiMats) reliefLater(m, 0.9);
     floorMat.roughness = 0.5;
     panoFloor.roughness = 0.42;
   }

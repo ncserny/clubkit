@@ -158,6 +158,9 @@ The room's own strobe flash belongs to the engine: `plan.show.strobe` says when 
 | `blockout.ts` | Draws a plan as it stands, with no dressing: floors, walls with a hole wherever a link or stair goes through, ceilings and vaults, stepped stairs, platforms, obstacles, shells. A venue that has been measured but not yet dressed calls it from its build. |
 | `people.ts` | One figure drawn hundreds of times with instancing; limbs are posed in the vertex shader. A DJ can be given headphones; nobody else can. |
 | `materials.ts` | Painted textures: concrete, brick, gravel, asphalt, windows, dance floor. Also derives normal maps. |
+| `relief.ts` | Normal maps from a colour map, drawn in a worker after the club opens (`reliefLater`), so they do not hold up loading. |
+| `paint.ts` | `speckLayer`: thousands of grain specks blended into pixels and drawn once, instead of a `fillRect` each. |
+| `loading.ts` | The loading bar (each stage weighted by what it costs, gliding while the page is busy, with a percentage) and sending textures to the graphics card a few at a time. |
 | `geom.ts` | Boxes, extrusions, ribbons, a batcher that merges meshes by material. |
 | `props.ts` | Steel stairs, railings, trusses, crowd barriers. |
 | `fx.ts` | Light beams and dust in the air. |
@@ -236,6 +239,7 @@ Other settings, all environment variables: `CHROME` is the browser to start if i
 | `node tools/test/cdp.mjs tools/test/measure.mjs` | Draw calls and triangles at each viewpoint, and texture memory, on the detail level in `DETAIL`. `heaviest.mjs` lists what the triangles are; `vis.mjs` lists the rooms drawn from each viewpoint. |
 | `VENUE=flex ROUTE=tools/test/routes/flex.json node tools/test/cdp.mjs tools/test/route.mjs` | Any venue: walks the routes in a JSON file through the collision code, and checks that the things listed as `blocked` stop a walker. |
 | `node tools/test/cdp.mjs tools/test/navtest.mjs` | Berghain: the same kind of walk and collision checks, and the keyboard fixes. |
+| `node tools/test/load.mjs berghain` | How long a venue takes to open on a first visit: a fresh Chrome per run, with the graphics card, time to open, every loading stage and the longest freeze. Point `BASE` at `npm run build` then `npx vite preview` (the default, port 4173), since the development server is slower. `--slow` is a phone screen at Lite with the CPU slowed fourfold; `--profile`, against an unminified build, lists the slowest functions. Use it to keep each venue's `loadCosts` honest. |
 | `node tools/test/cdp.mjs tools/test/render.mjs`, then `node tools/test/compare.mjs dirA dirB` | Renders every viewpoint of a venue three times and compares two sets pixel by pixel, to show that an engine change has not changed a venue. |
 
 ## Adding a venue

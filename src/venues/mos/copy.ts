@@ -10,13 +10,13 @@ export const copy: Copy = {
   name: 'Ministry of Sound',
   address: '103 Gaunt Street, Elephant and Castle, London SE1 6DP',
   documentTitle: 'Ministry of Sound: a walk through 103 Gaunt Street',
-  canvasLabel: 'Unofficial 3D model of the Ministry of Sound nightclub in London. Drag to look around, WASD or the joystick to walk, number keys 0 to 9 for viewpoints.',
+  canvasLabel: 'Unofficial 3D model of the Ministry of Sound nightclub in London. Drag to look around, WASD or the joystick to walk (on a touch screen, the left side walks and the right side looks), number keys 0 to 9 for viewpoints.',
   kicker: 'London SE1 · open since 21 September 1991',
   intro:
     'Ministry of Sound opened in 1991 in a derelict building behind Elephant and Castle, with one room sealed like a bunker to hold the sound. Walk in from Gaunt Street: courtyard, tunnel, bar and The Box, laid out from the venue’s 2026 plans.',
   start: 'Go in',
   hintKeys: 'Drag to look · WASD to walk · 0 to 9 for viewpoints · T for the tour · L for daytime',
-  hintTouch: 'Drag to look · the joystick walks · tap a viewpoint below',
+  hintTouch: 'Left thumb walks · swipe on the right to look · tap a viewpoint below',
   credit: `Unofficial model, not affiliated with Ministry of Sound. ${OSM}`,
   aboutHeading: 'About this model',
   about: [
