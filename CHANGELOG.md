@@ -24,6 +24,7 @@ Everything notable that changes in Club Kit, newest first. The format follows [K
 
 ### Added
 
+- **Docs: how it works.** `docs/how-it-works.md` is a short overview of how a club is built and run, and how the synthesised music, the per-room filtering and the beat clock work.
 - **Engine: the caption can be closed.** The words about a viewpoint or a room now have an X in their corner, as on the Wienzeile and Boxhagener Platz tours. On a phone the caption covers part of the view, so this lets the visitor put it away. It stays closed until the next viewpoint or room brings new words.
 - **Engine: the tour.** A Tour button in the header (or T, or "Take the tour" on the start card) walks through every viewpoint of a club by itself: it flies to each, stays while its words can be read (7 to 14 seconds), looking slowly about, then flies on, round and round. Any key that moves, a drag, the wheel, the joystick or a viewpoint button takes over again. `?tour=1` starts it on load, for a screen that shows the club unattended. With reduced motion it does not look about.
 - **Pages that describe themselves.** The build writes an `ai-summary` meta tag into the start page (what Clubs Worldwide is and which clubs it has) and into each venue's page (what that club is, who made the model, and that the rest of the collection and Club Kit exist). Each venue's page also gets a `description` of its own instead of the collection's.
