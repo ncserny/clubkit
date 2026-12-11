@@ -11,7 +11,7 @@ import { rng } from './util';
  * nod and the upper body sways on the beat.
  */
 
-/** 0 legs and hips, 1/2 upper arms (left/right), 3 head and neck, 4 torso, 5/6 forearms and hands. */
+/** 0 hips, 1/2 upper arms (left/right), 3 head and neck, 4 torso, 5/6 forearms and hands, 7 thighs, 8 shins and shoes. */
 function part(g: THREE.BufferGeometry, colour: THREE.Color, m: THREE.Matrix4 | undefined, id: number) {
   const geo = (g.index ? g.toNonIndexed() : g).clone();
   if (m) geo.applyMatrix4(m);
@@ -45,7 +45,7 @@ const EAR_Z = 0.012;
  * hair, blue > 1 is an upper arm that is sleeve or skin depending on the person.
  * Red > 2 is kit that keeps a grey of its own whatever the person wears; the grey is in green.
  */
-function figure(detail: number, jointed = false, headphones = false) {
+function figure(detail: number, headphones = false) {
   const cloth = new THREE.Color(1, 1, 1);
   const trousers = new THREE.Color(0.62, 0.62, 0.62);
   const skin = new THREE.Color(2, 0, 0);
@@ -54,9 +54,9 @@ function figure(detail: number, jointed = false, headphones = false) {
   const round = Math.max(5, detail);
   const cap = Math.max(2, Math.round(detail / 3));
   const parts: THREE.BufferGeometry[] = [];
-  // a figure that can sit has its thighs (7) and its shins and shoes (8) marked apart from the hips
-  const thigh = jointed ? 7 : 0;
-  const shin = jointed ? 8 : 0;
+  // thighs (7) and shins with their shoes (8) are marked apart from the hips, so that knees can bend
+  const thigh = 7;
+  const shin = 8;
   for (const s of [-1, 1]) {
     parts.push(part(new THREE.CapsuleGeometry(0.068, 0.34, cap, round), trousers, T(s * 0.095, 0.67, 0), thigh));
     parts.push(part(new THREE.CapsuleGeometry(0.054, 0.36, cap, round), trousers, T(s * 0.095, 0.27, 0.004), shin));
@@ -135,6 +135,37 @@ export function setCrowdBeat(beat: number) {
   beatUniform.value = beat;
 }
 
+/** How far apart in time dancers hit the kick, in beats, and how long the drop into it takes. */
+const KICK_SPREAD = 0.08;
+const KICK_ATTACK = 0.12;
+/** The legs of the figure: where the hip, knee and ankle are, and how far each leg is from the middle. */
+const HIP_Y = 0.9;
+const KNEE_Y = 0.47;
+const ANKLE_Y = 0.09;
+const LEG_X = 0.095;
+const THIGH = HIP_Y - KNEE_Y;
+const SHIN = KNEE_Y;
+const f = (n: number) => n.toFixed(4);
+
+/**
+ * The pose, in the vertex shader. `pos` is where a vertex is on the figure at rest, which is what
+ * every decision goes by; the position and its normal are turned together, in one pass.
+ *
+ * A dancer is put together the way a body moves on a dance floor:
+ *   legs    the knees bend on the kick and the hips drop over feet that stay where they are; the
+ *           weight goes from one foot to the other every beat, and the free foot comes off the floor
+ *   hips    go to the side of the standing leg
+ *   spine   curls forward on the kick, twists against the hips and tilts back over the middle,
+ *           more the higher up, so the shoulders move most
+ *   arms    held low they swing against the legs with the elbows bent; held high one of them
+ *           punches the air on the kick
+ *   head    nods a moment after the body, and looks about
+ * Everyone hears the same kick, a few milliseconds early or late, and no two move alike: how the
+ * elbows are held and which arm leads come from the dancer's own number, how hard they go rises
+ * and falls over sixteen beats, and every eight beats, at a moment of their own, each takes up
+ * something else: steps or sways, deep or light, twisting or not, bowed or upright, arms up or down.
+ * People who stand, talk or sit only nod along.
+ */
 const POSE = /* glsl */ `
 attribute float aPart;
 attribute vec3 aMove; // phase, how much they move, how high the arms are held
@@ -142,6 +173,15 @@ attribute vec3 skinTone;
 attribute vec3 hairTone;
 attribute float aBare;
 uniform float uBeat;
+#ifdef CROWD_DRESSED
+attribute vec3 legTone;
+attribute vec2 aWear; // skirt, seated
+varying vec3 vLegs;
+varying vec3 vTop;
+varying float vIsLeg;
+varying float vIsShoe;
+varying float vHem;
+#endif
 varying vec3 vSkin;
 varying vec3 vHair;
 varying vec3 vCloth;
@@ -150,30 +190,139 @@ varying float vIsHair;
 varying float vIsSleeve;
 varying float vIsKit;
 varying float vKit;
-vec3 bhRotX(vec3 p, float a) { float c = cos(a); float s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
-vec3 bhRotZ(vec3 p, float a) { float c = cos(a); float s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
-vec3 bhPose(vec3 p, float w) {
+// turn a point and its normal together about an axis through a pivot, working the angle out once
+void bhTurnX(inout vec3 v, inout vec3 n, vec3 o, float a) { float c = cos(a); float s = sin(a); v -= o; v = vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z) + o; n = vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z); }
+void bhTurnY(inout vec3 v, inout vec3 n, float a) { float c = cos(a); float s = sin(a); v = vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); n = vec3(c * n.x + s * n.z, n.y, c * n.z - s * n.x); }
+void bhTurnZ(inout vec3 v, inout vec3 n, vec3 o, float a) { float c = cos(a); float s = sin(a); v -= o; v = vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z) + o; n = vec3(c * n.x - s * n.y, s * n.x + c * n.y, n.z); }
+// four numbers of a dancer's own for one phrase of eight beats
+vec4 bhPhrase(float n) {
+  vec4 q = vec4(n * 0.731 + aMove.x * 1.37, n * 1.913 + aMove.x * 2.71, n * 2.377 + aMove.x * 0.53, n * 3.119 + aMove.x * 4.19);
+  return fract(sin(q) * 43758.5453);
+}
+// The posed position, worked out with the normal and used a little later in the same shader.
+vec3 bhPosed;
+void bhPose(vec3 pos, inout vec3 n) {
+  vec3 v = pos;
+  bool thigh = aPart > 6.5 && aPart < 7.5;
+  bool shin = aPart > 7.5;
+#ifdef CROWD_DRESSED
+  // someone sitting has their thighs swung forward at the hip and their shins hung from the knee
+  if (aWear.y > 0.5) {
+    vec3 seat = vec3(0.0, ${f(HIP_Y)}, 0.0);
+    if (thigh) bhTurnX(v, n, seat, -1.5708);
+    else if (shin) v += vec3(0.0, 0.43, 0.43);
+  }
+#endif
   float amp = aMove.y;
-  float b = uBeat * 3.14159265 + aMove.x;
+  // only dancers bounce, step and twist
+  float dancing = smoothstep(0.45, 0.6, amp);
+  // two numbers of the dancer's own, for everything that should differ from the next one
+  float h1 = fract(aMove.x * 7.13);
+  float h2 = fract(aMove.x * 3.71);
+  // how hard they go: their own level, rising and falling over sixteen beats
+  float go = amp * dancing * (0.78 + 0.22 * sin(uBeat * 0.3927 + aMove.x * 3.0));
+  // Everyone moves to the same kick, each a few milliseconds early or late, not on a wave of their own.
+  float beat = uBeat + (aMove.x / 6.2831853 - 0.5) * ${KICK_SPREAD.toFixed(3)};
+  float k = fract(beat);
+  // the kick: a quick drop in the first part of the beat, eased back up by the next one
+  float x = k / ${KICK_ATTACK.toFixed(3)};
+  float kick = x * exp(1.0 - x);
+  // What they do changes every eight beats, each dancer at a moment of their own, and eases from
+  // one phrase into the next over its last beat: stepping on every beat or swaying over two, deep
+  // in the knees or light, feet lifted high or barely, twisting much or little, bent forward or
+  // upright, and now and then one arm or both in the air for a phrase.
+  float bar = (uBeat + floor(h1 * 8.0)) / 8.0;
+  vec4 ph = mix(bhPhrase(floor(bar)), bhPhrase(floor(bar) + 1.0), smoothstep(0.875, 1.0, fract(bar)));
+  float slow = smoothstep(0.55, 0.75, ph.x) * dancing;
+  float deep = 0.65 + 0.75 * ph.z;
+  float lifts = 0.35 + 1.3 * fract(ph.x * 7.0);
+  float turns = 0.3 + 1.4 * ph.w;
+  float bowed = 0.12 * smoothstep(0.6, 0.9, fract(ph.y * 5.0));
+  float reach = smoothstep(0.78, 0.92, ph.y) * dancing;
+  // the weight is on one foot for a beat, and gets there in the first third of it; swaying, it stays for two
+  float foot = mod(floor(beat), 2.0) * 2.0 - 1.0;
+  float k2 = fract(beat * 0.5);
+  float foot2 = mod(floor(beat * 0.5), 2.0) * 2.0 - 1.0;
+  float shift = mix(foot * (2.0 * smoothstep(0.0, 0.35, k) - 1.0), foot2 * (2.0 * smoothstep(0.0, 0.22, k2) - 1.0) * 1.5, slow);
+  // the standing knee: a little bent all the time, more on the kick. The shin leans back as far as
+  // the thigh leans forward, so the foot stays under the hip, and the hips come down by what both give.
+  float kneeW = (0.07 + 0.2 * kick * deep) * go;
+  float shinW = kneeW * ${f(THIGH / SHIN)};
+  float drop = ${f(THIGH)} * (1.0 - cos(kneeW)) + ${f(SHIN)} * (1.0 - cos(shinW));
+  float sway = shift * 0.035 * go;
+
+  if (thigh || shin) {
+    float side = pos.x < 0.0 ? -1.0 : 1.0;
+    // the free leg bends further between the kicks, which takes its foot off the floor, and is down again on the next
+    float lift = step(0.0, -side * foot) * sin(3.14159265 * smoothstep(0.4, 1.0, k));
+    // swaying, the free foot taps beside the other on the beat between, and steps out on the next
+    float lift2 = step(0.0, -side * foot2) * (sin(3.14159265 * smoothstep(0.7, 1.0, k2)) + 0.45 * sin(3.14159265 * smoothstep(0.25, 0.5, k2)));
+    float knee = kneeW + mix(lift, lift2, slow) * mix(0.07, 0.27, step(0.35, h1)) * lifts * go;
+    float back = knee * ${f(THIGH / SHIN)};
+    if (thigh) {
+      vec3 hip = vec3(side * ${f(LEG_X)}, ${f(HIP_Y)}, 0.0);
+      bhTurnX(v, n, hip, -knee);
+    } else {
+      // the shoe stays flat: turned back at the ankle by what the shin turns at the knee
+      vec3 ankle = vec3(side * ${f(LEG_X)}, ${f(ANKLE_Y)}, 0.0);
+      vec3 joint = vec3(side * ${f(LEG_X)}, ${f(KNEE_Y)}, 0.0);
+      bhTurnX(v, n, ankle, -back * (1.0 - smoothstep(0.07, 0.15, pos.y)));
+      bhTurnX(v, n, joint, back);
+      v += vec3(0.0, ${f(THIGH)} * (1.0 - cos(knee)), ${f(THIGH)} * sin(knee));
+    }
+    v.y -= drop;
+    v.x += sway * smoothstep(0.0, ${f(HIP_Y)}, pos.y);
+    bhPosed = v;
+    return;
+  }
+
   bool upper = aPart > 0.5 && aPart < 2.5;
-  bool fore = aPart > 4.5;
+  bool fore = aPart > 4.5 && aPart < 6.5;
+  bool head = aPart > 2.5 && aPart < 3.5;
   if (upper || fore) {
     float side = (aPart < 1.5 || (fore && aPart < 5.5)) ? -1.0 : 1.0;
-    float raise = aMove.z + sin(b + side * 0.9) * 0.24 * amp;
-    float bend = 0.25 + (0.85 + 0.5 * sin(b * 0.5 + side * 1.3)) * min(1.0, amp + 0.15);
+    // someone standing: the arms hang, and give a little on the kick
+    float pump = kick * (0.6 + 0.4 * step(0.0, side * foot));
+    float raise = aMove.z + (pump * 0.34 - 0.08) * amp;
+    float bend = 0.4 + (0.75 + 0.45 * pump) * min(1.0, amp + 0.15);
+    float open = 0.05 + 0.05 * amp;
+    if (dancing > 0.0) {
+      // arms held low swing against the legs; arms held high punch the air, one of them harder
+      float lead = 0.5 + 0.5 * side * (h2 > 0.5 ? 1.0 : -1.0);
+      // for a phrase now and then the leading arm goes up, or both
+      float hold = mix(aMove.z, 2.2 + 0.5 * h1, reach * max(lead, step(0.5, ph.w)));
+      float low = 1.0 - smoothstep(0.5, 1.0, hold);
+      float swing = -side * clamp(shift, -1.0, 1.0);
+      float raiseD = hold * mix(1.0, 0.6, low) + go * (low * (swing * 0.32 + kick * 0.06) + (1.0 - low) * kick * (0.1 + 0.22 * lead));
+      float bendD = mix(0.5 + 0.55 * (1.0 - kick) * lead + 0.3 * h1, 1.1 + 0.45 * h1 + 0.3 * swing + 0.2 * kick, low);
+      raise = mix(raise, raiseD, dancing);
+      bend = mix(bend, bendD, dancing);
+      open += dancing * low * (0.06 + 0.2 * h2);
+    }
     vec3 elbow = vec3(side * ${SHOULDER_X.toFixed(2)}, ${ELBOW_Y.toFixed(2)}, 0.0);
     vec3 shoulder = vec3(side * ${SHOULDER_X.toFixed(2)}, ${SHOULDER_Y.toFixed(2)}, 0.0);
-    if (fore) p = bhRotX(p - elbow * w, -bend) + elbow * w;
-    p = bhRotX(p - shoulder * w, -raise) + shoulder * w;
-    p = bhRotZ(p - shoulder * w, side * (0.05 + 0.05 * amp)) + shoulder * w;
-  } else if (aPart > 2.5 && aPart < 3.5) {
+    if (fore) bhTurnX(v, n, elbow, -bend);
+    bhTurnX(v, n, shoulder, -raise);
+    bhTurnZ(v, n, shoulder, side * open);
+  } else if (head) {
+    // a sharp nod on the kick; a dancer's head follows the body a moment late, and looks about
+    float x2 = max(0.0, k - 0.07) / ${KICK_ATTACK.toFixed(3)};
+    float nod = mix(kick * 0.26, x2 * exp(1.0 - x2) * 0.2, dancing);
     vec3 neck = vec3(0.0, 1.5, 0.0);
-    p = bhRotX(p - neck * w, 0.05 + sin(b) * 0.11 * amp) + neck * w;
+    bhTurnX(v, n, neck, 0.04 + nod * amp);
+    bhTurnY(v, n, sin(uBeat * 0.196 + aMove.x * 2.0) * 0.3 * dancing);
   }
-  float h = max(0.0, p.y - 0.9) * w;
-  p.x += sin(b * 0.5) * 0.06 * h * amp;
-  p.z += cos(b) * 0.035 * h * amp;
-  return p;
+  // the spine: nothing at the hips, everything at the shoulders
+  float up = aPart < 0.5 ? 0.0 : (aPart > 3.5 && aPart < 4.5 ? smoothstep(0.95, 1.45, pos.y) : 1.0);
+  vec3 waist = vec3(0.0, 0.98, 0.0);
+  float twist = shift * 0.24 * go * (0.4 + 0.6 * h2) * turns;
+  bhTurnY(v, n, twist * (aPart < 0.5 ? -0.3 : up * (head ? 0.35 : 1.0)));
+  bhTurnX(v, n, waist, (0.05 + bowed + 0.09 * kick) * go * up);
+  bhTurnZ(v, n, waist, shift * 0.04 * go * up);
+  // the hips, and all that stands on them: over the standing leg, and down as the knees give
+  v.x += sway;
+  v.y -= drop;
+  bhPosed = v;
 }
 `;
 
@@ -191,33 +340,17 @@ export interface Dress {
   shaved: number;
 }
 
-/**
- * A dressed crowd has more to its shader: trousers of their own colour, hems, and a seat.
- * Someone sitting has their thighs swung forward at the hip and their shins hung from the knee.
- */
-const POSE_DRESSED = POSE.replace(
-  'uniform float uBeat;',
-  'uniform float uBeat;\nattribute vec3 legTone;\nattribute vec2 aWear; // skirt, seated\nvarying vec3 vLegs;\nvarying vec3 vTop;\nvarying float vIsLeg;\nvarying float vIsShoe;\nvarying float vHem;',
-)
-  .replace('bool fore = aPart > 4.5;', 'bool fore = aPart > 4.5 && aPart < 6.5;')
-  .replace(
-    'float amp = aMove.y;',
-    `if (aWear.y > 0.5) {
-    vec3 hip = vec3(0.0, 0.9, 0.0);
-    if (aPart > 6.5 && aPart < 7.5) p = bhRotX(p - hip * w, -1.5708) + hip * w;
-    else if (aPart > 7.5) p += vec3(0.0, 0.43, 0.43) * w;
-  }
-  float amp = aMove.y;`,
-  );
 /** How far below the top of a seat the feet of someone sitting on it are, for a figure of height 1. */
 const SEAT = 0.83;
 
 function material(dressed = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  // a dressed crowd has more to its shader: trousers of their own colour, hems, and a seat
+  if (dressed) m.defines = { CROWD_DRESSED: '' };
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uBeat = beatUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${dressed ? POSE_DRESSED : POSE}`)
+      .replace('#include <common>', `#include <common>\n${POSE}`)
       .replace(
         '#include <color_vertex>',
         '#include <color_vertex>\nvSkin = skinTone;\nvHair = hairTone;\nvIsSkin = step(1.5, color.r);\nvIsHair = step(1.5, color.g);\nvIsSleeve = step(1.5, color.b) * (1.0 - vIsSkin);\nvIsKit = step(2.5, color.r);\nvKit = color.g;\nvCloth = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\nvCloth = instanceColor.rgb;\n#endif\nvCloth = mix(vCloth, skinTone, aBare);' +
@@ -225,8 +358,8 @@ function material(dressed = false) {
             ? '\nvLegs = legTone;\nvTop = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\nvTop = instanceColor.rgb;\n#endif\nfloat bhLower = (aPart < 0.5 || aPart > 6.5) ? 1.0 : 0.0;\nvIsLeg = bhLower * step(0.4, color.r) * (1.0 - step(0.9, color.r));\nvIsShoe = bhLower * (1.0 - step(0.4, color.r));\nvHem = aWear.x > 0.5 ? position.y : 10.0;'
             : ''),
       )
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = bhPose(objectNormal, 0.0);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = bhPose(transformed, 1.0);');
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nbhPose(position, objectNormal);')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = bhPosed;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -272,7 +405,7 @@ export class Crowd {
     const dress = opts.dress;
     // headphones are for a DJ and nobody else: an entry with anyone else in it does not get them
     const headphones = !!opts.headphones && people.length > 0 && people.every((p) => p.behaviour === 'dj');
-    const geometry = figure(opts.detail ?? figureDetail, !!dress, headphones);
+    const geometry = figure(opts.detail ?? figureDetail, headphones);
     const move = new Float32Array(people.length * 3);
     const bare = new Float32Array(people.length);
     const skin = new Float32Array(people.length * 3);
@@ -349,11 +482,8 @@ export class Crowd {
       const b = beat + p.phase * 0.08;
       switch (p.behaviour) {
         case 'dance': {
-          const pulse = Math.abs(Math.sin(b * Math.PI));
-          y += pulse * 0.07 * p.amp;
-          rx = Math.sin(b * Math.PI) * 0.06 * p.amp;
-          rz = Math.sin(b * Math.PI * 0.5 + p.phase) * 0.07 * p.amp;
-          ry += Math.sin(t * 0.3 + p.phase) * 0.5;
+          // the dance itself is in the shader; here they only turn a little, slowly
+          ry += Math.sin(t * 0.13 + p.phase) * 0.18;
           break;
         }
         case 'dj':

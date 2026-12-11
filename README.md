@@ -156,7 +156,7 @@ The room's own strobe flash belongs to the engine: `plan.show.strobe` says when 
 | `crowds.ts` | Builds the crowds in a plan. |
 | `city.ts` | The neighbourhood from a venue's map data: buildings, roads, rails (on a viaduct if the venue says so), grass, fences, lamps, trees, sky. |
 | `blockout.ts` | Draws a plan as it stands, with no dressing: floors, walls with a hole wherever a link or stair goes through, ceilings and vaults, stepped stairs, platforms, obstacles, shells. A venue that has been measured but not yet dressed calls it from its build. |
-| `people.ts` | One figure drawn hundreds of times with instancing; limbs are posed in the vertex shader. A DJ can be given headphones; nobody else can. |
+| `people.ts` | One figure drawn hundreds of times with instancing; limbs are posed in the vertex shader. Dancers bend their knees over planted feet, step from foot to foot, twist and swing their arms, all to the kick and each a little differently. A DJ can be given headphones; nobody else can. |
 | `materials.ts` | Painted textures: concrete, brick, gravel, asphalt, windows, dance floor. Also derives normal maps. |
 | `relief.ts` | Normal maps from a colour map, drawn in a worker after the club opens (`reliefLater`), so they do not hold up loading. |
 | `paint.ts` | `speckLayer`: thousands of grain specks blended into pixels and drawn once, instead of a `fillRect` each. |
@@ -240,6 +240,7 @@ Other settings, all environment variables: `CHROME` is the browser to start if i
 | `VENUE=flex ROUTE=tools/test/routes/flex.json node tools/test/cdp.mjs tools/test/route.mjs` | Any venue: walks the routes in a JSON file through the collision code, and checks that the things listed as `blocked` stop a walker. |
 | `node tools/test/cdp.mjs tools/test/navtest.mjs` | Berghain: the same kind of walk and collision checks, and the keyboard fixes. |
 | `node tools/test/load.mjs berghain` | How long a venue takes to open on a first visit: a fresh Chrome per run, with the graphics card, time to open, every loading stage and the longest freeze. Point `BASE` at `npm run build` then `npx vite preview` (the default, port 4173), since the development server is slower. `--slow` is a phone screen at Lite with the CPU slowed fourfold; `--profile`, against an unminified build, lists the slowest functions. Use it to keep each venue's `loadCosts` honest. |
+| `QUERY="n=6&side=1" node tools/test/cdp.mjs tools/test/dance.mjs` | The dancers on their own, in plain light: steps a frozen beat through `tools/test/dance.html` and saves a frame for each step, to look at how they move. Open the page itself in the dev server to watch it play. |
 | `node tools/test/cdp.mjs tools/test/render.mjs`, then `node tools/test/compare.mjs dirA dirB` | Renders every viewpoint of a venue three times and compares two sets pixel by pixel, to show that an engine change has not changed a venue. |
 
 ## Adding a venue
