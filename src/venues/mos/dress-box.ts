@@ -251,7 +251,7 @@ export function dressBox(kit: Kit) {
     wire.emissive.set('#b8bcc4');
     wire.emissiveIntensity = 0.06;
   });
-  kit.animate(({ t, beat, pulse, strobe }, night) => {
+  kit.animate(({ t, beat, pulse, snare, accent, build, drop, strobe }, night) => {
     const rig = kit.rig;
     for (const shaft of shafts) shaft.mesh.visible = night;
     eye.uniforms.uNight.value = night ? 1 : 0;
@@ -282,10 +282,12 @@ export function dressBox(kit: Kit) {
     bars.forEach((b, i) => {
       b.color.copy(c.setHSL(hue + 0.01, 1, 0.6)).multiplyScalar(i === step ? 0.75 + 0.4 * pulse : 0.5);
     });
-    blinder.color.setScalar(strobe ? 0.75 : 0.04 + 0.12 * pulse);
-    rounds.color.copy(c.setHSL(0.61, 0.85, 0.22 + 0.2 * pulse));
+    // the blinder glows with the clap, and the round lamps with the stabs
+    blinder.color.setScalar(strobe ? 0.75 : 0.04 + 0.1 * pulse + 0.14 * snare);
+    rounds.color.copy(c.setHSL(0.61, 0.85, 0.2 + 0.14 * pulse + 0.16 * accent));
     edge.color.set('#88c8ff');
-    for (const shaft of shafts) shaft.set(0.09 + 0.05 * pulse);
+    // the shafts thin out as a phrase ends and stand full as the next begins
+    for (const shaft of shafts) shaft.set(Math.max((0.09 + 0.05 * pulse) * (1 - 0.6 * build), 0.16 * drop));
     if (rig?.isOn('box')) {
       // the washes are the strips' light, and move with them
       BOX_WASHES.forEach((_, k) => {

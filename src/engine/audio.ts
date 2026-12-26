@@ -35,7 +35,11 @@ interface Rig {
   out: AudioNode;
   noise: AudioBuffer;
   step: number;
+  /** Set to read a loop instead of playing it: every drum and chord is noted here and nothing sounds. */
+  mark?: (drum: Drum, level: number) => void;
 }
+/** What the lights can follow in a loop: the kick, the snare or clap, the open hat off the beat, and the stabs and chords. */
+export type Drum = 'kick' | 'snare' | 'hat' | 'accent';
 /** One sixteenth of a loop: `step` counts 0 to 63 over four bars, `t` is when it sounds. */
 type Loop = (r: Rig, step: number, t: number) => void;
 /** A loop as it runs: its fader, whether it is heard, until when it still has to be played while it fades, and how many sixteenths of it have gone by. */
@@ -62,8 +66,15 @@ let muted = false;
 let timer = 0;
 let startTime = 0;
 
+/**
+ * Seconds of music heard so far, or -1 before it starts. What has been scheduled reaches the
+ * ears a little later (more on wireless headphones), so what is counted is what is heard now,
+ * not what was sent: the lights and the crowd go by this.
+ */
 export function audioTime() {
-  return ctx && startTime ? ctx.currentTime - startTime : -1;
+  if (!ctx || !startTime) return -1;
+  const late = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
+  return ctx.currentTime - startTime - Math.min(late, 0.5);
 }
 
 export function isMuted() {
@@ -245,6 +256,7 @@ function schedule() {
 /* ------------------------------------------------------------------ voices ---- */
 
 function noiseHit(r: Rig, t: number, type: BiquadFilterType, freq: number, level: number, decay: number) {
+  if (r.mark) return;
   const src = r.ac.createBufferSource();
   src.buffer = r.noise;
   const f = r.ac.createBiquadFilter();
@@ -262,6 +274,7 @@ function noiseHit(r: Rig, t: number, type: BiquadFilterType, freq: number, level
 
 /** A sine that drops from `from` to `to` hertz: the body of a kick drum. */
 function thump(r: Rig, t: number, from: number, to: number, drop: number, level: number, decay: number) {
+  if (r.mark) return;
   const o = r.ac.createOscillator();
   const g = r.ac.createGain();
   o.frequency.setValueAtTime(from, t);
@@ -279,17 +292,33 @@ function thump(r: Rig, t: number, from: number, to: number, drop: number, level:
 const techno: Loop = (r, i, t) => {
   const s = i % 16;
   const bar = Math.floor(i / 16);
-  if (s % 4 === 0) thump(r, t, 150, 44, 0.12, 1.1, 0.42);
+  if (s % 4 === 0) {
+    thump(r, t, 150, 44, 0.12, 1.1, 0.42);
+    r.mark?.('kick', 1);
+  }
   // The rumble: a filtered echo of the kick on the off-sixteenths
   if (s % 4 === 1 || s % 4 === 3) rumble(r, t, s % 4 === 1 ? 0.5 : 0.35);
-  if (s % 4 === 2) noiseHit(r, t, 'highpass', 7800, 0.28, 0.06);
+  if (s % 4 === 2) {
+    noiseHit(r, t, 'highpass', 7800, 0.28, 0.06);
+    r.mark?.('hat', 1);
+  }
   if (s % 2 === 1) noiseHit(r, t, 'highpass', 7800, 0.08, 0.025);
-  if (s === 4 || s === 12) clap(r, t);
-  if (bar === 3 && (s === 10 || s === 14)) stab(r, t, s === 14 ? 0.7 : 0.4);
-  if (bar % 2 === 0 && s === 6) stab(r, t, 0.3);
+  if (s === 4 || s === 12) {
+    clap(r, t);
+    r.mark?.('snare', 1);
+  }
+  if (bar === 3 && (s === 10 || s === 14)) {
+    stab(r, t, s === 14 ? 0.7 : 0.4);
+    r.mark?.('accent', s === 14 ? 1 : 0.6);
+  }
+  if (bar % 2 === 0 && s === 6) {
+    stab(r, t, 0.3);
+    r.mark?.('accent', 0.45);
+  }
 };
 
 function rumble(r: Rig, t: number, level: number) {
+  if (r.mark) return;
   const o = r.ac.createOscillator();
   o.type = 'triangle';
   const f = r.ac.createBiquadFilter();
@@ -314,6 +343,7 @@ function clap(r: Rig, t: number) {
 }
 
 function stab(r: Rig, t: number, level: number) {
+  if (r.mark) return;
   const f = r.ac.createBiquadFilter();
   f.type = 'bandpass';
   f.Q.value = 6;
@@ -352,18 +382,31 @@ const house: Loop = (r, i, t) => {
   const s = i % 16;
   const bar = Math.floor(i / 16);
   const chord = CHORDS[bar];
-  if (s % 4 === 0) thump(r, t, 105, 50, 0.07, 0.7, 0.28);
+  if (s % 4 === 0) {
+    thump(r, t, 105, 50, 0.07, 0.7, 0.28);
+    r.mark?.('kick', 1);
+  }
   // the bass answers the kick on the offbeat, with a short octave before the bar turns
   if (s % 4 === 2) bass(r, t, hz(chord.bass), 0.13, r.step * 1.7);
   if (s === 15) bass(r, t, hz(chord.bass + 12), 0.07, r.step * 0.8);
-  if (s % 4 === 2) noiseHit(r, t, 'highpass', 9000, 0.09, 0.09);
+  if (s % 4 === 2) {
+    noiseHit(r, t, 'highpass', 9000, 0.09, 0.09);
+    r.mark?.('hat', 0.7);
+  }
   if (s % 2 === 1) noiseHit(r, t, 'highpass', 6500, 0.028, 0.03);
-  if (s === 4 || s === 12) snap(r, t);
+  if (s === 4 || s === 12) {
+    snap(r, t);
+    r.mark?.('snare', 0.8);
+  }
   const key = KEYS[s] ?? (bar === 3 && s === 14 ? [0.6, 0.3] : null);
-  if (key) keys(r, t, chord.notes, key[0], key[1]);
+  if (key) {
+    keys(r, t, chord.notes, key[0], key[1]);
+    r.mark?.('accent', key[0]);
+  }
 };
 
 function bass(r: Rig, t: number, freq: number, level: number, length: number) {
+  if (r.mark) return;
   const f = r.ac.createBiquadFilter();
   f.type = 'lowpass';
   f.frequency.setValueAtTime(520, t);
@@ -393,6 +436,7 @@ function snap(r: Rig, t: number) {
 
 /** A chord on something like an electric piano: saws through a lowpass that closes as the note dies. */
 function keys(r: Rig, t: number, notes: number[], level: number, length: number) {
+  if (r.mark) return;
   const f = r.ac.createBiquadFilter();
   f.type = 'lowpass';
   f.Q.value = 1.2;
@@ -438,11 +482,20 @@ const beat: Loop = (r, i, t) => {
   if (s % 4 === 0) {
     thump(r, t, 140, 48, 0.08, 0.9, 0.3);
     noiseHit(r, t, 'highpass', 3000, 0.05, 0.01);
+    r.mark?.('kick', 1);
   }
-  if (s === 4 || s === 12) clap(r, t);
-  if (s % 4 === 2) noiseHit(r, t, 'highpass', 8000, 0.13, 0.11);
-  else noiseHit(r, t, 'highpass', 9500, s % 4 === 0 ? 0.025 : 0.05, 0.022);
-  if (s === 7 || s === 10 || (bar % 2 === 1 && s === 15)) rim(r, t, 0.16);
+  if (s === 4 || s === 12) {
+    clap(r, t);
+    r.mark?.('snare', 1);
+  }
+  if (s % 4 === 2) {
+    noiseHit(r, t, 'highpass', 8000, 0.13, 0.11);
+    r.mark?.('hat', 1);
+  } else noiseHit(r, t, 'highpass', 9500, s % 4 === 0 ? 0.025 : 0.05, 0.022);
+  if (s === 7 || s === 10 || (bar % 2 === 1 && s === 15)) {
+    rim(r, t, 0.16);
+    r.mark?.('accent', 0.5);
+  }
   for (const [start, above, length] of GROOVE) if (s === start) bass(r, t, hz(ROOTS[bar] + above), 0.15, length * r.step);
 };
 
@@ -483,25 +536,38 @@ const dnb: Loop = (r, i, t) => {
   if (b.kicks.includes(s)) {
     thump(r, t, 200, 55, 0.045, 0.85, 0.19);
     noiseHit(r, t, 'highpass', 2500, 0.09, 0.012);
+    r.mark?.('kick', 1);
   }
-  if (s === 4 || s === 12) snare(r, t, 1);
-  else if (b.ghosts[s]) snare(r, t, b.ghosts[s]);
+  if (s === 4 || s === 12) {
+    snare(r, t, 1);
+    r.mark?.('snare', 1);
+  } else if (b.ghosts[s]) snare(r, t, b.ghosts[s]);
   // hats on the eighths, louder off the beat, with a shuffle between them and one left to ring
   if (s % 2 === 0) noiseHit(r, t, 'highpass', 8200, s % 4 === 2 ? 0.1 : 0.06, 0.035);
   else noiseHit(r, t, 'highpass', 9000, 0.03, 0.02);
-  if (s % 8 === 6) noiseHit(r, t, 'highpass', 7000, 0.06, 0.13);
+  if (s % 8 === 6) {
+    noiseHit(r, t, 'highpass', 7000, 0.06, 0.13);
+    r.mark?.('hat', 0.8);
+  }
   BASS_LINE.forEach(([start, length], k) => {
     if (s !== start) return;
     const note = b.root + (k === BASS_LINE.length - 1 ? b.turn : 0);
     sub(r, t, hz(note), 0.22, length * r.step);
     growl(r, t, hz(note + 12), 0.075, length * r.step);
   });
-  if (s === 0) keys(r, t, b.notes, 0.6, r.step * 14);
-  if (s === 10) keys(r, t, b.notes, 0.4, r.step * 4);
+  if (s === 0) {
+    keys(r, t, b.notes, 0.6, r.step * 14);
+    r.mark?.('accent', 1);
+  }
+  if (s === 10) {
+    keys(r, t, b.notes, 0.4, r.step * 4);
+    r.mark?.('accent', 0.6);
+  }
 };
 
 /** The weight of the bass: a sine, held. */
 function sub(r: Rig, t: number, freq: number, level: number, length: number) {
+  if (r.mark) return;
   const o = r.ac.createOscillator();
   o.frequency.value = freq;
   const g = r.ac.createGain();
@@ -517,6 +583,7 @@ function sub(r: Rig, t: number, freq: number, level: number, length: number) {
 
 /** What is heard of the bass on small speakers: two saws that beat against each other, through a lowpass that opens and closes over the note. */
 function growl(r: Rig, t: number, freq: number, level: number, length: number) {
+  if (r.mark) return;
   const f = r.ac.createBiquadFilter();
   f.type = 'lowpass';
   f.Q.value = 2.5;
@@ -542,6 +609,64 @@ function growl(r: Rig, t: number, freq: number, level: number, length: number) {
 }
 
 const LOOPS: Record<TrackId, Loop> = { techno, house, beat, dnb };
+
+/* ------------------------------------------------------------ the score ---- */
+// The lights go by what the loops play, not by a metronome. Each loop is read once, with a rig
+// that notes its drums instead of sounding them, so there is no second copy of the patterns to
+// fall out of step with the music.
+
+/** No light flashes for kicks that follow one another faster than this many times a second. */
+const MAX_PULSE_HZ = 2.9;
+type Score = Record<Drum, Float32Array>;
+const scores: Partial<Record<TrackId, Score>> = {};
+function scoreOf(id: TrackId): Score {
+  let score = scores[id];
+  if (score) return score;
+  score = { kick: new Float32Array(64), snare: new Float32Array(64), hat: new Float32Array(64), accent: new Float32Array(64) };
+  let step = 0;
+  const rig = { step: stepOf(id), mark: (drum: Drum, level: number) => (score![drum][step] = Math.max(score![drum][step], level)) } as unknown as Rig;
+  for (step = 0; step < 64; step++) LOOPS[id](rig, step, 0);
+  // a kick too soon after the last one is played, but the lights let it go by (the break of a
+  // drum and bass loop has kicks three sixteenths apart)
+  const gap = Math.ceil((1 / MAX_PULSE_HZ / stepOf(id)) - 1e-6);
+  let last = -64;
+  for (step = 0; step < 64; step++) {
+    if (!score.kick[step]) continue;
+    if (step - last < gap) score.kick[step] = 0;
+    else last = step;
+  }
+  return (scores[id] = score);
+}
+
+/** How long each drum is seen for, in beats: a light stays up longer than the hit sounds. */
+const HOLD: Record<Drum, number> = { kick: 1, snare: 1, hat: 0.5, accent: 2 };
+function heardAt(hits: Float32Array, beat: number, hold: number, power: number) {
+  const pos = (((beat * 4) % 64) + 64) % 64;
+  const at = Math.floor(pos);
+  for (let back = 0; back < hold * 4; back++) {
+    const level = hits[(at - back + 64) % 64];
+    if (level) return level * Math.pow(Math.max(0, 1 - (pos - at + back) / 4 / hold), power);
+  }
+  return 0;
+}
+
+/**
+ * What the loop heard at this beat is doing, each from 0 to 1: 1 as the drum hits, falling away
+ * after it. Where no loop is heard the kick is counted on every beat, so the show still runs.
+ */
+export function scoreAt(track: TrackId | null | undefined, beat: number, out: Record<Drum, number> = { kick: 0, snare: 0, hat: 0, accent: 0 }) {
+  if (track === null) {
+    out.kick = Math.pow(1 - (((beat % 1) + 1) % 1), 3);
+    out.snare = out.hat = out.accent = 0;
+    return out;
+  }
+  const score = scoreOf(track ?? DEFAULT);
+  out.kick = heardAt(score.kick, beat, HOLD.kick, 3);
+  out.snare = heardAt(score.snare, beat, HOLD.snare, 3);
+  out.hat = heardAt(score.hat, beat, HOLD.hat, 2);
+  out.accent = heardAt(score.accent, beat, HOLD.accent, 2);
+  return out;
+}
 
 /* ------------------------------------------------------------- measurement ---- */
 

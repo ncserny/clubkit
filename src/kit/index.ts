@@ -19,7 +19,7 @@ export { makeStages, type Animate, type Beam, type Stage, type Stages } from './
 export { makeMats, paintGrille, paintLed, type MatOptions, type Mats } from './mats';
 export * from './shapes';
 export { DJ_SIZES, djBooth, djGear, djPieces, type BoothLayout, type DeskPiece } from './dj';
-export { ledScreen, mirrorBall, mirrorBallGeometry, movingHeads, parCan, playScreens, strobe, swirlScreen } from './lighting';
+export { beamShow, ledScreen, mirrorBall, mirrorBallGeometry, movingHeads, parCan, playScreens, strobe, swirlScreen } from './lighting';
 export { speakerCabinet, speakerStack } from './sound';
 export { bouncer, dancers, dj, doorStaff, group, person, queue, talkers, WARDROBE } from './people';
 export { barrierLine, openLeaves, openStair, railing, trussLeg, trussRun } from './structure';

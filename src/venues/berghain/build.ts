@@ -8,7 +8,7 @@ import { setFigureDetail } from '../../engine/people';
 import { beamGeometry, beamMaterial, dustCloud } from '../../engine/fx';
 import { barrierGeometry, boxTruss, railLine as engineRailLine, steelStair } from '../../engine/props';
 import type { BuildContext, FrameState, VenueHooks } from '../../engine/types';
-import { makeMats, makeStages, mergeStatic } from '../../kit';
+import { beamShow, makeMats, makeStages, mergeStatic } from '../../kit';
 import { graffitiWall } from '../../kit/graffiti';
 import { buildBooth } from './booth';
 import { buildDoorman } from './doorman';
@@ -1256,9 +1256,10 @@ export function build(ctx: BuildContext): VenueHooks {
   /* ---------------------------------------------------------- update ---- */
   let morning = false;
   let shutterOpen = 0;
+  const beamTo = { x: 0, z: 0, level: 0 };
 
   function update(frame: FrameState) {
-    const { dt, t, beat, bar, pulse, strobe, zone } = frame;
+    const { dt, t, beat, bar, pulse, snare, build, drop, strobe, zone } = frame;
     const inside = zone.inside;
     booth.update(t, beat);
     // where the visitor is, as the man on the door sees them: to his left is +z here, in front of him is -x
@@ -1277,12 +1278,16 @@ export function build(ctx: BuildContext): VenueHooks {
     if (inHall) {
       hallRed.intensity = 30 + pulse * 70;
       hallWhite.intensity = strobe * 900;
-      hallBlue.intensity = bar % 4 === 2 ? 30 + pulse * 30 : 6;
+      // the blue answers the clap, on two and four
+      hallBlue.intensity = 6 + snare * 44;
       spots.forEach((s, i) => {
-        const a = t * 0.6 + i * 2.1;
-        s.target.position.set(-13 + Math.sin(a) * 8, 4.5, (i ? 6 : -6) + Math.cos(a * 1.3) * 7);
+        // the two spots go round in time, a turn every sixteen beats, and draw in to the middle of the floor before a phrase starts
+        const a = (beat * Math.PI) / 8 + i * 2.1;
+        const out = 1 - build;
+        s.target.position.set(-13 + Math.sin(a) * 8 * out, 4.5, ((i ? 6 : -6) + Math.cos(a * 1.3) * 7) * out);
         s.target.updateMatrixWorld();
-        s.intensity = (bar % 2 === i ? 900 : 250) * (0.5 + pulse * 0.5);
+        // they take the bars in turn; both are up as a phrase starts
+        s.intensity = Math.max((bar % 2 === i ? 900 : 250) * (0.5 + pulse * 0.5) * (1 - 0.7 * build), 900 * drop);
       });
       if (hallKey) {
         hallKey.intensity = 240 + pulse * 320;
@@ -1296,10 +1301,11 @@ export function build(ctx: BuildContext): VenueHooks {
     }
     const downstairs = zone.room === 'cloak' || zone.room === 'ground';
     beams.forEach((b, i) => {
-      const a = t * (0.4 + (i % 3) * 0.13) + b.phase;
-      b.mesh.rotation.set(Math.sin(a) * 0.55, 0, Math.cos(a * 0.8) * 0.55);
-      const on = (bar + i) % 4 < 2 || strobe > 0;
-      const o = inside && !downstairs ? (on ? 0.07 + pulse * 0.1 : 0.0) : 0;
+      // the beams over the floor are one rig of moving lights, run by the kit's show; all of them are up with the strobe
+      beamShow(frame, i, beams.length, 3, beamTo);
+      b.mesh.rotation.x = THREE.MathUtils.damp(b.mesh.rotation.x, beamTo.x * 0.6, 12, dt);
+      b.mesh.rotation.z = THREE.MathUtils.damp(b.mesh.rotation.z, beamTo.z * 0.6, 12, dt);
+      const o = inside && !downstairs ? 0.17 * (strobe > 0 ? 1 : beamTo.level) : 0;
       b.mat.uniforms.uOpacity.value = o;
       b.mat.uniforms.uTime.value = t;
       b.mat.uniforms.uColor.value.set(i % 5 === 0 ? '#ff3020' : '#ffffff');

@@ -395,8 +395,18 @@ export interface FrameState {
   t: number;
   beat: number;
   bar: number;
-  /** 1 on the beat, falling to 0 before the next. */
+  /** 1 on the kick of the loop heard here, falling to 0 before the next: on every beat, or where the break has its kicks. */
   pulse: number;
+  /** The same for the snare or clap, the open hat off the beat, and the stabs and chords. Use the hat only for small things: it is too fast for a light that fills the view. */
+  snare: number;
+  hat: number;
+  accent: number;
+  /** The show runs in phrases of eight bars: which one this is, counted from the start. */
+  phrase: number;
+  /** 0 until the last bar of a phrase, rising to 1 through it: the lights draw in before the next one starts. */
+  build: number;
+  /** 1 on the first beat of a phrase, gone two beats later: the lights hit as it starts. */
+  drop: number;
   /** 1 while the strobe is lit. Always 0 while the club is closed. */
   strobe: number;
   /** The club is running at this time of day: see `TimeState.open`. */
