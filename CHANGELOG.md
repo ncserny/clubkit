@@ -6,6 +6,10 @@ Everything notable that changes in Club Kit, newest first. The format follows [K
 
 ### Changed
 
+- **Engine: no more stalling on a large retina screen.** On a 14 inch MacBook Pro at the Ultra level, Berghain's main floor drew at 16 frames a second (62 ms a frame at 3000 pixels wide), the resolution control took over five seconds to notice, and it then changed the resolution a quarter step at a time, each change a freeze of 0.1 to 0.2 seconds while every buffer was rebuilt, on the way in and again on the way out.
+  - The picture starts at about 2.3 million pixels (never coarser than one pixel per point) instead of at the full sharpness of the screen. Where there is room it still climbs to the level's maximum.
+  - The control reads 45 frames instead of 90, goes in one step to a resolution that should hold, climbs back only after about six calm seconds, and never returns to a resolution that already proved too slow.
+  - Measured in a visible Chrome window on that laptop: every room but the main floor at 21 to 27 ms a frame, the main floor at about 38 ms instead of 62, and one resolution change in a walk through all nine viewpoints instead of one at nearly every change of room. The main floor on Ultra is still the heaviest place: its cost is mostly the shadows, not the pixels.
 - **Engine: people who look more like people.** The figure is still one mesh drawn many times, with the same joints, and a little less of a jointed doll:
   - Limbs are turned on a lathe instead of made as capsules, so a thigh is thickest at the hip, a shin has a calf and thins to the ankle, and arms thin to the wrist.
   - The trunk has a waist, a chest and shoulders that slope up into the neck. The shoulder belongs to the arm (bare with a bare arm), and the hips are as wide as the thighs they carry, with no waistband bulge.

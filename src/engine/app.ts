@@ -78,7 +78,13 @@ export async function start(venue: VenueModule) {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const quality = pickQuality(renderer);
   root.dataset.cwDetail = quality.level;
-  let dpr = Math.min(window.devicePixelRatio, quality.maxPixelRatio);
+  /** The sharpest the picture may be drawn on this screen at this detail level. */
+  const dprMax = Math.min(window.devicePixelRatio, quality.maxPixelRatio);
+  // A large retina window at full sharpness is five million pixels or more, and the busiest rooms
+  // then draw at a third of the speed. Start at a picture of about this many pixels (never coarser
+  // than one per point of the screen); govern() takes the rest where there is room for it.
+  const PIXEL_BUDGET = 2.3e6;
+  let dpr = Math.min(dprMax, Math.max(Math.min(1, dprMax), Math.floor(Math.sqrt(PIXEL_BUDGET / Math.max(1, window.innerWidth * window.innerHeight)) * 4) / 4));
   renderer.setPixelRatio(dpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -806,10 +812,20 @@ export async function start(venue: VenueModule) {
 
   // If the device cannot keep up, give ground quietly: first resolution, then the
   // contact shadows. If it has room to spare, take the resolution back.
-  const dprMax = dpr;
+  // Changing the resolution rebuilds every buffer the picture passes through, which is a freeze
+  // of a tenth of a second on a large screen, so it is done seldom: one step straight to a
+  // resolution that should hold, not several small ones, and back up only after a long calm
+  // stretch and never to a resolution that has already proved too slow here.
+  /** Frames in one reading. */
+  const GOV_FRAMES = 45;
+  /** Fast readings in a row before the resolution is raised: about six seconds. */
+  const GOV_CALM = 8;
   let govLast = performance.now();
   let govSum = 0;
   let govN = 0;
+  let govCalm = 0;
+  /** The lowest resolution that turned out too slow; the picture stays under it. */
+  let govTooSlow = Infinity;
   function govern() {
     const now = performance.now();
     const raw = now - govLast;
@@ -821,20 +837,30 @@ export async function start(venue: VenueModule) {
       return;
     }
     govSum += raw;
-    if (++govN < 90) return;
+    if (++govN < GOV_FRAMES) return;
     const avg = govSum / govN;
     govSum = 0;
     govN = 0;
     if (avg > 42) {
+      govCalm = 0;
       if (dpr > 0.8) {
-        dpr = Math.max(0.75, dpr - 0.25);
+        govTooSlow = Math.min(govTooSlow, dpr);
+        // the cost of a frame goes with the number of pixels: aim for 30 ms in one step
+        const want = Math.floor(dpr * Math.sqrt(30 / avg) * 4) / 4;
+        dpr = Math.max(0.75, Math.min(dpr - 0.25, want));
         resize();
       } else if (gtao?.enabled) {
         gtao.enabled = false;
       }
-    } else if (avg < 19 && dpr < dprMax) {
-      dpr = Math.min(dprMax, dpr + 0.25);
-      resize();
+    } else if (avg < 19) {
+      const up = Math.min(dprMax, dpr + 0.25);
+      if (up > dpr && up < govTooSlow && ++govCalm >= GOV_CALM) {
+        govCalm = 0;
+        dpr = up;
+        resize();
+      }
+    } else {
+      govCalm = 0;
     }
   }
 
