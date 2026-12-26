@@ -6,6 +6,14 @@ Everything notable that changes in Club Kit, newest first. The format follows [K
 
 ### Changed
 
+- **Engine: people who look more like people.** The figure is still one mesh drawn many times, with the same joints, and a little less of a jointed doll:
+  - Limbs are turned on a lathe instead of made as capsules, so a thigh is thickest at the hip, a shin has a calf and thins to the ankle, and arms thin to the wrist.
+  - The trunk has a waist, a chest and shoulders that slope up into the neck. The shoulder belongs to the arm (bare with a bare arm), and the hips are as wide as the thighs they carry, with no waistband bulge.
+  - The head narrows to a jaw and a chin. From the Balanced level up it has a nose and ears. Hair sits back on the head, off the forehead and down to the nape.
+  - About one in three who has hair wears it long, down the back to the shoulders.
+  - People are not all one build: slighter or broader for their height.
+  - Who wears which clothes has not changed. The frame time has not either (Berghain's main floor: 4.5 ms on Lite against 4.4, 28 ms on Ultra against 27, on a laptop).
+  - A figure now uses all sixteen vertex attributes WebGL allows, so long hair shares one with bare arms. A new look needs to share one as well.
 - **Engine and kit: a light show that follows the music.** The lights used to go by one pulse on every beat, whatever the loop was doing, and the beams swung by the clock on the wall. Now:
   - The lights read the loops themselves. Each loop is run once with a rig that notes its drums instead of sounding them, so a frame knows the kick (`pulse`, as before), the snare or clap (`snare`), the open hat (`hat`) and the stabs and chords (`accent`) of what is heard where the visitor stands. In drum and bass the lights hit where the break has its kicks, not on every beat. Kicks closer together than 2.9 a second are played but not lit.
   - What is counted is what is heard: the beat clock allows for the time the sound takes to reach the ears (`outputLatency`), which on wireless headphones is long enough to see.

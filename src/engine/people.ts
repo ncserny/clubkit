@@ -42,7 +42,7 @@ const EAR_Z = 0.012;
  * The figure stands with its arms hanging; the shader raises and bends them.
  * Vertex colours are markers as well as tints: white takes the clothes colour,
  * grey is the same cloth darker (trousers), red > 1 is skin, green > 1 is
- * hair, blue > 1 is an upper arm that is sleeve or skin depending on the person.
+ * hair (green > 2.5 is the long hair only some wear), blue > 1 is an upper arm that is sleeve or skin depending on the person.
  * Red > 2 is kit that keeps a grey of its own whatever the person wears; the grey is in green.
  */
 function figure(detail: number, headphones = false) {
@@ -54,51 +54,100 @@ function figure(detail: number, headphones = false) {
   const round = Math.max(5, detail);
   const cap = Math.max(2, Math.round(detail / 3));
   const parts: THREE.BufferGeometry[] = [];
+  // A limb is turned on a lathe rather than made as a capsule, so that it can be thicker at one
+  // end than the other, as a thigh or a forearm is. `rings` are [radius, height] from the bottom up.
+  const limb = (rings: [number, number][], x: number, z = 0) => {
+    const [r0, y0] = rings[0];
+    const [r1, y1] = rings[rings.length - 1];
+    const pts: THREE.Vector2[] = [];
+    for (let k = 0; k < cap; k++) {
+      const a = ((k / cap) * Math.PI) / 2;
+      pts.push(new THREE.Vector2(Math.max(1e-4, r0 * Math.sin(a)), y0 - r0 * Math.cos(a)));
+    }
+    for (const [r, y] of rings) pts.push(new THREE.Vector2(r, y));
+    for (let k = cap - 1; k >= 0; k--) {
+      const a = ((k / cap) * Math.PI) / 2;
+      pts.push(new THREE.Vector2(Math.max(1e-4, r1 * Math.sin(a)), y1 + r1 * Math.cos(a)));
+    }
+    return new THREE.LatheGeometry(pts, round).translate(x, 0, z);
+  };
   // thighs (7) and shins with their shoes (8) are marked apart from the hips, so that knees can bend
   const thigh = 7;
   const shin = 8;
   for (const s of [-1, 1]) {
-    parts.push(part(new THREE.CapsuleGeometry(0.068, 0.34, cap, round), trousers, T(s * 0.095, 0.67, 0), thigh));
-    parts.push(part(new THREE.CapsuleGeometry(0.054, 0.36, cap, round), trousers, T(s * 0.095, 0.27, 0.004), shin));
-    const sh = new THREE.CapsuleGeometry(0.05, 0.15, cap, round).rotateX(Math.PI / 2);
-    sh.scale(1, 0.72, 1);
-    parts.push(part(sh, shoe, T(s * 0.095, 0.04, 0.05), shin));
+    // a thigh is thickest at the hip; a shin has a calf and thins to the ankle
+    parts.push(part(limb([[0.058, 0.5], [0.07, 0.68], [0.078, 0.83]], s * 0.095), trousers, undefined, thigh));
+    parts.push(part(limb([[0.04, 0.1], [0.058, 0.33], [0.055, 0.45]], s * 0.095, 0.004), trousers, undefined, shin));
+    const sh = new THREE.CapsuleGeometry(0.05, 0.17, cap, round).rotateX(Math.PI / 2);
+    sh.scale(0.95, 0.66, 1);
+    parts.push(part(sh, shoe, T(s * 0.098, 0.036, 0.058, 0, s * -0.14), shin));
   }
-  const hips = new THREE.SphereGeometry(0.16, round + 2, Math.max(4, round - 2));
-  hips.scale(1, 0.68, 0.72);
-  parts.push(part(hips, trousers, T(0, 0.93, 0), 0));
+  // the hips are as wide as the thighs they carry, a little wider than the waist, and take the tops of the thighs in
+  const hips = new THREE.SphereGeometry(0.145, round + 2, Math.max(4, round - 2));
+  hips.scale(1.23, 0.66, 0.64);
+  parts.push(part(hips, trousers, T(0, 0.9, 0), 0));
+  // the trunk: a waist, ribs, a chest, and shoulders that slope up into the neck
   const torso = new THREE.LatheGeometry(
     [
       [0, -0.02],
-      [0.135, -0.02],
-      [0.134, 0.12],
-      [0.146, 0.27],
-      [0.166, 0.4],
-      [0.172, 0.47],
-      [0.15, 0.53],
-      [0.08, 0.565],
-      [0, 0.57],
+      [0.128, -0.02],
+      [0.124, 0.1],
+      [0.13, 0.2],
+      [0.15, 0.32],
+      [0.165, 0.42],
+      [0.168, 0.47],
+      [0.152, 0.52],
+      [0.105, 0.556],
+      [0.056, 0.586],
+      [0, 0.59],
     ].map(([r, y]) => new THREE.Vector2(r, y)),
     round + 4,
   );
-  torso.scale(1.1, 1, 0.68);
+  torso.scale(1.12, 1, 0.66);
   parts.push(part(torso, cloth, T(0, 0.92, 0), 4));
-  parts.push(part(new THREE.CylinderGeometry(0.05, 0.056, 0.1, round), skin, T(0, 1.53, 0), 3));
+  parts.push(part(new THREE.CylinderGeometry(0.046, 0.052, 0.11, round), skin, T(0, 1.535, 0), 3));
+  // the head narrows to a jaw and a chin instead of being an egg
   const head = new THREE.SphereGeometry(0.1, round + 4, round);
   head.scale(0.88, 1.13, 1);
+  const hp = head.attributes.position;
+  for (let i = 0; i < hp.count; i++) {
+    const y = hp.getY(i);
+    if (y >= 0) continue;
+    const t = Math.min(1, -y / 0.113);
+    hp.setX(i, hp.getX(i) * (1 - 0.26 * t * t));
+    hp.setZ(i, hp.getZ(i) * (1 - 0.1 * t) + 0.012 * t);
+  }
+  head.computeVertexNormals();
   parts.push(part(head, skin, T(0, 1.69, 0.012), 3));
-  const hair = new THREE.SphereGeometry(0.107, round + 4, Math.max(4, round - 2), 0, Math.PI * 2, 0, Math.PI * 0.56);
-  hair.scale(0.9, 1.12, 1.03);
-  parts.push(part(hair, new THREE.Color(0, 2, 0), T(0, 1.702, -0.002, -0.28), 3));
+  if (detail >= 7) {
+    // a nose and ears: a few triangles each, and what makes a head read as a face from across a room
+    const nose = new THREE.SphereGeometry(0.013, 5, 4);
+    nose.scale(0.85, 1.25, 0.9);
+    parts.push(part(nose, skin, T(0, 1.674, 0.104), 3));
+    for (const s of [-1, 1]) {
+      const ear = new THREE.SphereGeometry(0.023, 5, 4);
+      ear.scale(0.4, 1, 0.7);
+      parts.push(part(ear, skin, T(s * 0.088, 1.688, 0.008), 3));
+    }
+  }
+  // hair sits back on the head: off the forehead, down to the nape
+  const hair = new THREE.SphereGeometry(0.108, round + 4, Math.max(4, round - 2), 0, Math.PI * 2, 0, Math.PI * 0.6);
+  hair.scale(0.93, 1.1, 1.04);
+  parts.push(part(hair, new THREE.Color(0, 2, 0), T(0, 1.704, -0.004, -0.42), 3));
+  // long hair, down the back to the shoulders: everyone carries it, and the shader draws it only on those who wear it (green > 2.5)
+  const long = new THREE.CapsuleGeometry(0.098, 0.17, cap, round);
+  long.scale(1, 1, 0.52);
+  parts.push(part(long, new THREE.Color(0, 3, 0), T(0, 1.585, -0.058, 0.1), 3));
   for (const s of [-1, 1]) {
     const up = s < 0 ? 1 : 2;
     const fore = s < 0 ? 5 : 6;
-    parts.push(part(new THREE.SphereGeometry(0.052, round, Math.max(4, round - 2)), cloth, T(s * SHOULDER_X, SHOULDER_Y, 0), up));
-    parts.push(part(new THREE.CapsuleGeometry(0.043, 0.2, cap, round), sleeve, T(s * SHOULDER_X, SHOULDER_Y - 0.14, 0), up));
-    parts.push(part(new THREE.CapsuleGeometry(0.033, 0.2, cap, round), skin, T(s * SHOULDER_X, ELBOW_Y - 0.13, 0), fore));
-    const hand = new THREE.SphereGeometry(0.04, round, Math.max(4, round - 2));
-    hand.scale(0.8, 1.25, 0.55);
-    parts.push(part(hand, skin, T(s * SHOULDER_X, ELBOW_Y - 0.3, 0), fore));
+    // the shoulder belongs to the arm: bare with a bare arm, cloth with a sleeve
+    parts.push(part(new THREE.SphereGeometry(0.05, round, Math.max(4, round - 2)), sleeve, T(s * SHOULDER_X, SHOULDER_Y, 0), up));
+    parts.push(part(limb([[0.037, ELBOW_Y + 0.02], [0.046, SHOULDER_Y - 0.03]], s * SHOULDER_X), sleeve, undefined, up));
+    parts.push(part(limb([[0.026, ELBOW_Y - 0.24], [0.036, ELBOW_Y - 0.04]], s * SHOULDER_X), skin, undefined, fore));
+    const hand = new THREE.SphereGeometry(0.042, round, Math.max(4, round - 2));
+    hand.scale(0.78, 1.3, 0.5);
+    parts.push(part(hand, skin, T(s * SHOULDER_X, ELBOW_Y - 0.31, 0), fore));
   }
   if (headphones) {
     // part of the head, so they nod with it: a band over the hair, a pad on each ear and a paler shell outside it
@@ -171,7 +220,7 @@ attribute float aPart;
 attribute vec3 aMove; // phase, how much they move, how high the arms are held
 attribute vec3 skinTone;
 attribute vec3 hairTone;
-attribute float aBare;
+attribute float aBare; // 1 bare upper arms, plus 2 for long hair: a figure has no attribute to spare
 uniform float uBeat;
 #ifdef CROWD_DRESSED
 attribute vec3 legTone;
@@ -353,13 +402,13 @@ function material(dressed = false) {
       .replace('#include <common>', `#include <common>\n${POSE}`)
       .replace(
         '#include <color_vertex>',
-        '#include <color_vertex>\nvSkin = skinTone;\nvHair = hairTone;\nvIsSkin = step(1.5, color.r);\nvIsHair = step(1.5, color.g);\nvIsSleeve = step(1.5, color.b) * (1.0 - vIsSkin);\nvIsKit = step(2.5, color.r);\nvKit = color.g;\nvCloth = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\nvCloth = instanceColor.rgb;\n#endif\nvCloth = mix(vCloth, skinTone, aBare);' +
+        '#include <color_vertex>\nvSkin = skinTone;\nvHair = hairTone;\nvIsSkin = step(1.5, color.r);\nvIsHair = step(1.5, color.g);\nvIsSleeve = step(1.5, color.b) * (1.0 - vIsSkin);\nvIsKit = step(2.5, color.r);\nvKit = color.g;\nvCloth = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\nvCloth = instanceColor.rgb;\n#endif\nvCloth = mix(vCloth, skinTone, mod(aBare, 2.0));' +
           (dressed
             ? '\nvLegs = legTone;\nvTop = vec3(1.0);\n#ifdef USE_INSTANCING_COLOR\nvTop = instanceColor.rgb;\n#endif\nfloat bhLower = (aPart < 0.5 || aPart > 6.5) ? 1.0 : 0.0;\nvIsLeg = bhLower * step(0.4, color.r) * (1.0 - step(0.9, color.r));\nvIsShoe = bhLower * (1.0 - step(0.4, color.r));\nvHem = aWear.x > 0.5 ? position.y : 10.0;'
             : ''),
       )
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nbhPose(position, objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = bhPosed;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = (color.g > 2.5 && aBare < 1.5) ? vec3(0.0, 1.6, 0.0) : bhPosed;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -393,7 +442,7 @@ export interface Person {
 /** A crowd of figures in one InstancedMesh, moving to the beat. */
 export class Crowd {
   readonly mesh: THREE.InstancedMesh;
-  private people: (Person & { phase: number; scale: number; amp: number })[];
+  private people: (Person & { phase: number; scale: number; amp: number; wide: number; deep: number })[];
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -402,6 +451,8 @@ export class Crowd {
 
   constructor(people: Person[], opts: { armsUp?: boolean; seed?: number; detail?: number; dress?: Dress; headphones?: boolean } = {}) {
     const rand = rng(opts.seed ?? 1);
+    // looks added later draw from numbers of their own, so that nobody's clothes changed when they came
+    const look = rng((opts.seed ?? 1) + 7919);
     const dress = opts.dress;
     // headphones are for a DJ and nobody else: an entry with anyone else in it does not get them
     const headphones = !!opts.headphones && people.length > 0 && people.every((p) => p.behaviour === 'dj');
@@ -435,7 +486,12 @@ export class Crowd {
       move.set([phase, lively, hold], i * 3);
       // vests and bare arms inside; coats on in the queue
       bare[i] = dress ? (p.behaviour !== 'bouncer' && rand() < dress.bareArms ? 1 : 0) : p.behaviour === 'dance' && rand() < 0.45 ? 1 : 0;
-      return { ...p, phase, scale: p.behaviour === 'bouncer' ? 1.12 : 0.9 + rand() * 0.18, amp };
+      // about one in three who has hair wears it long
+      if (!shaved && p.behaviour !== 'bouncer' && look() < 0.34) bare[i] += 2;
+      // people are not all one build: slighter or broader for their height, and not the same from the side
+      const wide = 0.93 + look() * 0.17;
+      const deep = wide * (0.94 + look() * 0.14);
+      return { ...p, phase, scale: p.behaviour === 'bouncer' ? 1.12 : 0.9 + rand() * 0.18, amp, wide, deep };
     });
     geometry.setAttribute('skinTone', new THREE.InstancedBufferAttribute(skin, 3));
     geometry.setAttribute('hairTone', new THREE.InstancedBufferAttribute(hair, 3));
@@ -509,7 +565,7 @@ export class Crowd {
       this.e.set(rx, ry, rz);
       this.q.setFromEuler(this.e);
       this.v.set(p.x, y, p.z);
-      this.s.setScalar(p.scale);
+      this.s.set(p.scale * p.wide, p.scale, p.scale * p.deep);
       if (p.behaviour === 'bouncer') this.s.set(p.scale * 1.15, p.scale, p.scale * 1.1);
       this.m.compose(this.v, this.q, this.s);
       this.mesh.setMatrixAt(i, this.m);
