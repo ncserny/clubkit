@@ -198,6 +198,8 @@ Ministry of Sound splits its dressing over more files:
 
 ## How the main pieces work
 
+A shorter overview, with the sound explained, is in [docs/how-it-works.md](docs/how-it-works.md).
+
 **Rooms.** A room has an id, a floor level, a height and one or more floor areas (rectangles or polygons) in the venue's own coordinates. `nav.zoneAt()` finds the room whose volume holds the camera; the room's `zone` decides which sets of lights are on, the fog, the exposure, how the music is filtered, and its `caption` is what the page says while you are in it. Out of doors the plan's `outdoors` block does the same for the street, the doorstep and the air.
 
 **Walking.** There is no physics engine. Room areas, links, stairs (ramps) and platforms are surfaces. A step is allowed when the whole body, a centre and eight points at shoulder width, stays on surfaces that belong together: the same one, or two that share a room. A room only shares with the links and stairs that name it, so the only way through a wall is a link. On top of that, obstacles in the plan (a rectangle, circle, line or polygon with a height range) stop a body, and out of doors so do buildings, fences, trees and lamp posts from the map. A blocked step slides along the wall. People are not obstacles.
