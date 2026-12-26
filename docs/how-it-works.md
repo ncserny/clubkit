@@ -47,7 +47,10 @@ A venue folder holds:
    lamps around the club from its OpenStreetMap data.
 5. **People.** Crowds are data in the plan (dancers, talkers, queues, door
    staff). One figure is drawn hundreds of times with instancing, and its
-   limbs are posed in the vertex shader in time with the beat.
+   limbs are posed in the vertex shader in time with the beat. The figure has
+   hips, knees, shoulders and elbows; a dancer keeps the feet planted, steps
+   the weight from foot to foot and picks a new move every eight beats. Limbs
+   taper, builds differ, and about one in three with hair wears it long.
 
 ## Running a club
 
@@ -65,8 +68,15 @@ A venue folder holds:
   post-processing chain: render, ambient occlusion (Ultra only), bloom, output
   and film grain.
 - **Quality.** Lite (phones), Balanced and Ultra differ in shadows, normal
-  maps, crowd size, dust and ambient occlusion. A governor lowers the pixel
-  ratio when frames get slow. Lite also halves the painted textures.
+  maps, crowd size, dust and ambient occlusion. Lite also halves the painted
+  textures.
+- **Resolution.** The picture starts at about 2.3 million pixels, never
+  coarser than one pixel per point of the screen, so a large retina window is
+  not drawn at full sharpness from the start. A governor then watches the
+  frame time: when frames are slow it goes in one step to a resolution that
+  should hold, and it climbs back only after about six calm seconds, never to
+  a resolution that already proved too slow. Each change rebuilds every
+  buffer, so changes are kept rare.
 - **Loading.** The start page loads only the list of clubs. Choosing one
   fetches the engine and that club; three.js is its own cached file. During
   loading every shader is compiled and every viewpoint rendered once, so the
@@ -130,7 +140,27 @@ tone remains: air in the ducts, a fridge and the mains hum.
 The audio clock is also the beat clock. The lights, the strobe, the DJ decks'
 screens and platters, and the dancers all follow the tempo of the loop heard
 where you are. In Ministry of Sound's Baby Box the room drops to 160 for the
-drum and bass, and the lights and crowd go with it.
+drum and bass, and the lights and crowd go with it. The clock allows for the
+delay of the sound output, so the lights do not run ahead of what is heard.
+
+### The light show
+
+The lights go by what the loop plays, not by a metronome. Each loop is read
+once with a rig that notes its drums instead of sounding them (`scoreAt`), so
+there is no second copy of the patterns to fall out of step. Every frame a
+venue's lights get:
+
+- `pulse`, `snare`, `hat` and `accent`: how strongly the kick, the clap
+  or snare, the hats and the stabs or chords are heard right now.
+- `phrase`, `build` and `drop`: a phrase is eight bars. `build` rises
+  over its last bar and `drop` marks the start of the next one.
+- `strobe`, as described above.
+
+The kit's `beamShow` moves the moving heads with these: they sweep, snap,
+chase or bounce, change what they do with each phrase, draw in and dim before
+a new one and come up together as it starts. Par cans alternate between kick
+and snare. Kicks that follow each other faster than 2.9 times a second are
+played but not lit.
 
 ### Who hears what
 
@@ -149,4 +179,8 @@ drum and bass, and the lights and crowd go with it.
   four bars of a loop offline and returns its levels, so loops can be compared
   without ears.
 - `tools/test/` drives headless Chrome for walking tests, route checks and
-  pixel comparisons.
+  pixel comparisons. `lights.mjs` shoots a room beat by beat through a
+  phrase, and `dance.mjs` with `dance.html` shows a row of figures alone
+  (`?behavior=` picks what they do).
+- A headless run does not show everything: frame times on a retina screen
+  only show in a visible window.
