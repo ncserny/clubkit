@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dancers on their own</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #1a1a1d; overflow: hidden; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <!--
+      The crowd figures on their own, in plain light, for working on how they move.
+      Open /tools/test/dance.html in `npm run dev`. It plays at ?bpm= (134 if not given).
+      ?n= is how many dancers, ?side=1 looks from the side, ?arms=1 gives the arms-up crowd,
+      ?detail= is segments round a limb, ?behavior= is what they do (dance, stand, talk, sit, bouncer, dj). window.__dance(beat) draws one frozen moment,
+      for dance.mjs.
+    -->
+    <script type="module">
+      import * as THREE from 'three';
+      import { Crowd, setCrowdBeat } from '/src/engine/people.ts';
+
+      const q = new URLSearchParams(location.search);
+      const n = Number(q.get('n') ?? 8);
+      const bpm = Number(q.get('bpm') ?? 134);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(innerWidth, innerHeight);
+      document.body.appendChild(renderer.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#1a1a1d');
+      scene.add(new THREE.HemisphereLight('#ffffff', '#30303a', 1.6));
+      const sun = new THREE.DirectionalLight('#ffffff', 2.2);
+      sun.position.set(2, 5, 4);
+      scene.add(sun);
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: '#3a3a40', roughness: 1 }));
+      floor.rotation.x = -Math.PI / 2;
+      scene.add(floor);
+      const grid = new THREE.GridHelper(40, 80, '#55555c', '#44444a');
+      grid.position.y = 0.001;
+      scene.add(grid);
+
+      const people = [];
+      const cols = Math.min(n, 8);
+      for (let i = 0; i < n; i++) people.push({ x: ((i % cols) - (cols - 1) / 2) * 0.85, y: 0, z: -Math.floor(i / cols) * 1.1, facing: q.get('side') ? Math.PI / 2 : 0, behaviour: q.get('behavior') ?? q.get('behaviour') ?? 'dance' });
+      const crowd = new Crowd(people, { seed: Number(q.get('seed') ?? 7), detail: Number(q.get('detail') ?? 8), armsUp: !!q.get('arms') });
+      // pale clothes, so the limbs can be told from the body
+      const c = new THREE.Color();
+      people.forEach((_, i) => crowd.mesh.setColorAt(i, c.setHSL((i * 0.13) % 1, 0.25, 0.55)));
+      scene.add(crowd.mesh);
+
+      const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 100);
+      camera.position.set(0, 1.15, 2.2 + cols * 0.42);
+      camera.lookAt(0, 0.92, 0);
+
+      const draw = (beat) => {
+        setCrowdBeat(beat);
+        crowd.update((beat * 60) / bpm, beat);
+        renderer.render(scene, camera);
+      };
+      window.__dance = draw;
+      if (!q.get('still')) {
+        const t0 = performance.now();
+        const loop = () => {
+          draw(((performance.now() - t0) / 60000) * bpm);
+          requestAnimationFrame(loop);
+        };
+        loop();
+      } else draw(0);
+    </script>
+  </body>
+</html>

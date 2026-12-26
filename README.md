@@ -99,7 +99,7 @@ Everything in `src/kit/` is exported from `src/kit/index.ts`.
 | Group | Components |
 |---|---|
 | DJ equipment | `djBooth` (a desk with the gear on it), `djGear` (media players, mixer, turntables, in the `full` or `cdjs` layout), `djPieces` (the same pieces placed one by one, as in Berghain's booth of four turntables). All three clubs use this equipment. Screens scroll and platters turn with the music. |
-| Lighting | `movingHeads` (fixtures that swing beams through the haze), `mirrorBall`, `strobe`, `parCan`, `ledScreen`, `swirlScreen`, `playScreens` |
+| Lighting | `movingHeads` (fixtures that move beams through the haze in time with the music), `beamShow` (what a rig of them does at this beat, for a venue with beams of its own), `mirrorBall`, `strobe`, `parCan`, `ledScreen`, `swirlScreen`, `playScreens` |
 | Sound | `speakerStack`, `speakerCabinet` |
 | People | `dancers`, `talkers`, `bouncer`, `doorStaff`, `dj`, `queue`, `group`, `person`, and the `WARDROBE` presets |
 | Structure | `railing`, `trussLeg`, `trussRun`, `openStair`, `openLeaves`, `barrierLine` |
@@ -156,7 +156,7 @@ The room's own strobe flash belongs to the engine: `plan.show.strobe` says when 
 | `crowds.ts` | Builds the crowds in a plan. |
 | `city.ts` | The neighbourhood from a venue's map data: buildings, roads, rails (on a viaduct if the venue says so), grass, fences, lamps, trees, sky. |
 | `blockout.ts` | Draws a plan as it stands, with no dressing: floors, walls with a hole wherever a link or stair goes through, ceilings and vaults, stepped stairs, platforms, obstacles, shells. A venue that has been measured but not yet dressed calls it from its build. |
-| `people.ts` | One figure drawn hundreds of times with instancing; limbs are posed in the vertex shader. A DJ can be given headphones; nobody else can. |
+| `people.ts` | One figure drawn hundreds of times with instancing; limbs are posed in the vertex shader. Dancers bend their knees over planted feet, step from foot to foot, twist and swing their arms, all to the kick and each a little differently. A DJ can be given headphones; nobody else can. |
 | `materials.ts` | Painted textures: concrete, brick, gravel, asphalt, windows, dance floor. Also derives normal maps. |
 | `relief.ts` | Normal maps from a colour map, drawn in a worker after the club opens (`reliefLater`), so they do not hold up loading. |
 | `paint.ts` | `speckLayer`: thousands of grain specks blended into pixels and drawn once, instead of a `fillRect` each. |
@@ -206,6 +206,8 @@ A shorter overview, with the sound explained, is in [docs/how-it-works.md](docs/
 
 **Lights.** Each light in the plan belongs to a set; each zone names the sets it wants. Only those are switched on, which is what keeps the frame rate up. The venue's build script may animate individual lights by id.
 
+**The show.** Each frame the engine tells the venue what the loop heard there is doing: `pulse` is 1 on its kick and falls away before the next, and `snare`, `hat` and `accent` (stabs and chords) do the same for the rest. They are read from the loops themselves, so they cannot fall out of step with the music, and the beat clock allows for the time the sound takes to reach the ears. The show runs in phrases of eight bars: `phrase` counts them, `build` rises through the last bar and `drop` hits on the first beat of the next. The kit's `beamShow` turns that into what a rig of moving lights does (sweep, snap, chase or bounce, a phrase at a time), and `movingHeads` runs on it. Use `hat` only for small things: it is too fast for a light that fills the view.
+
 **Strobe.** `plan.show.strobe` says when it fires. Whatever a venue asks for, the engine never flashes faster than `MAX_STROBE_HZ` in `world.ts` (2.9 a second), and not at all when the visitor's system asks for reduced motion.
 
 **Quality levels.** Lite, Balanced and Ultra are defined in `quality.ts`. They differ in shadow resolution, normal maps, crowd size, dust, props, interior shadow lights and ambient occlusion. A governor in `app.ts` lowers the pixel ratio if frames get slow. A venue may also give `textureScale` per level in its `VenueModule`; painted textures are then made that much smaller on each side. Ministry of Sound halves them on Lite, the level phones get.
@@ -242,6 +244,8 @@ Other settings, all environment variables: `CHROME` is the browser to start if i
 | `VENUE=flex ROUTE=tools/test/routes/flex.json node tools/test/cdp.mjs tools/test/route.mjs` | Any venue: walks the routes in a JSON file through the collision code, and checks that the things listed as `blocked` stop a walker. |
 | `node tools/test/cdp.mjs tools/test/navtest.mjs` | Berghain: the same kind of walk and collision checks, and the keyboard fixes. |
 | `node tools/test/load.mjs berghain` | How long a venue takes to open on a first visit: a fresh Chrome per run, with the graphics card, time to open, every loading stage and the longest freeze. Point `BASE` at `npm run build` then `npx vite preview` (the default, port 4173), since the development server is slower. `--slow` is a phone screen at Lite with the CPU slowed fourfold; `--profile`, against an unminified build, lists the slowest functions. Use it to keep each venue's `loadCosts` honest. |
+| `QUERY="n=6&side=1" node tools/test/cdp.mjs tools/test/dance.mjs` | The dancers on their own, in plain light: steps a frozen beat through `tools/test/dance.html` and saves a frame for each step, to look at how they move. Open the page itself in the dev server to watch it play. |
+| `VENUE=flex VIEW=floor node tools/test/cdp.mjs tools/test/lights.mjs` | The light show of a room: a frame on every beat of a frozen clock, to look at a phrase of eight bars from end to end. |
 | `node tools/test/cdp.mjs tools/test/render.mjs`, then `node tools/test/compare.mjs dirA dirB` | Renders every viewpoint of a venue three times and compares two sets pixel by pixel, to show that an engine change has not changed a venue. |
 
 ## Adding a venue

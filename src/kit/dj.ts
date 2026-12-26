@@ -530,10 +530,11 @@ function finishGear(stage: Stage, g: Gear) {
   stage.onTime((open) => {
     for (const m of lamps) m.color.setScalar(open ? 1 : 0.04);
   });
-  stage.animate(({ t, pulse }, open) => {
+  stage.animate(({ t, pulse, snare, hat }, open) => {
     if (!open) return;
-    g.mat.beat.color.setScalar(0.15 + 0.85 * pulse);
-    g.mat.peak.color.setScalar(pulse > 0.7 ? 1 : 0.05);
+    // the meters: the kick fills them, and the top lamps flash with the snare and the hats
+    g.mat.beat.color.setScalar(0.15 + 0.85 * Math.max(pulse, 0.6 * hat));
+    g.mat.peak.color.setScalar(pulse > 0.7 || snare > 0.7 ? 1 : 0.05);
     g.mat.waves.forEach((w, i) => (w.map!.offset.x = (t * 0.22 + i * 0.37) % 1));
     for (const o of g.spin) o.rotation.y = -t * SPIN;
   });

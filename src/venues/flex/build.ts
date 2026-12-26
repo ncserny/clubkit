@@ -571,7 +571,7 @@ export function build(ctx: BuildContext): VenueHooks {
 
   return {
     update(f) {
-      const { zone, pulse, strobe, beat } = f;
+      const { zone, pulse, snare, accent, build, drop, strobe, beat } = f;
       blockout.update(zone);
       // the hall has no window: from inside it nothing outside is drawn, and from outside it is not
       const inHall = zone.room === 'hall';
@@ -584,7 +584,8 @@ export function build(ctx: BuildContext): VenueHooks {
       if (night) {
         // the matrix: a wave of colour that walks down the room, a step a beat, and flashes white with the strobe
         for (let col = 0; col < cols; col++) {
-          const wave = 0.5 + 0.5 * Math.sin(col * 0.7 - beat * Math.PI * 0.5);
+          // it dims as a phrase runs out and is all lit as the next one starts
+          const wave = Math.max((0.5 + 0.5 * Math.sin(col * 0.7 - beat * Math.PI * 0.5)) * (1 - 0.8 * build), drop);
           for (let r = 0; r < rows; r++) {
             if (strobe) tint.setRGB(1, 1, 1);
             // amber, as the club runs it, swinging to red and back
@@ -594,8 +595,9 @@ export function build(ctx: BuildContext): VenueHooks {
         }
         spots.instanceColor!.needsUpdate = true;
         dots.color.setRGB(1, 0.62, 0.18).multiplyScalar(strobe ? 1.4 : 0.2 + 0.8 * pulse);
-        acl.color.setScalar(0.25 + 0.75 * pulse);
-        bars.color.setRGB(1, 0.42, 0.22).multiplyScalar(0.3 + 0.7 * pulse);
+        // the white lamps answer the clap, and the red bars jump with the stabs
+        acl.color.setScalar(0.2 + 0.8 * Math.max(snare, drop));
+        bars.color.setRGB(1, 0.42, 0.22).multiplyScalar(0.3 + 0.45 * pulse + 0.35 * accent);
         lens.color.setHSL((f.t * 0.05) % 1, 0.6, 0.6 + 0.25 * pulse);
         ball.rotation.y = f.t * 0.6;
         for (const b of ballBeams) b.set(0.12 + 0.16 * pulse);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { scoreAt } from './audio';
 import { buildCity } from './city';
 import { buildCrowds } from './crowds';
 import { makeFrame } from './frame';
@@ -194,11 +195,35 @@ export async function buildWorld(scene: THREE.Scene, renderer: THREE.WebGLRender
   }
 
   /* ---------------------------------------------------------- update ---- */
+  /** Beats in a phrase of the light show: eight bars. */
+  const PHRASE = 32;
+  const heard = { kick: 0, snare: 0, hat: 0, accent: 0 };
   function update(dt: number, t: number, beat: number, camera: THREE.Camera, zone: Zone, bpm?: number) {
     setCrowdBeat(beat);
     lights.use(zone.lightSets);
     lights.reset(time.outdoorLights);
-    hooks.update?.({ dt, t, beat, bar: Math.floor(beat / 4), pulse: Math.pow(1 - (beat % 1), 3), strobe: time.open ? strobeAt(beat, bpm) : 0, open: time.open, zone, time, camera });
+    // the lights follow the loop heard here: its kicks, its snare, its hats and its stabs
+    scoreAt(time.open ? zone.track : null, beat, heard);
+    const inPhrase = ((beat % PHRASE) + PHRASE) % PHRASE;
+    const drawIn = Math.max(0, (inPhrase - (PHRASE - 4)) / 4);
+    hooks.update?.({
+      dt,
+      t,
+      beat,
+      bar: Math.floor(beat / 4),
+      pulse: heard.kick,
+      snare: heard.snare,
+      hat: heard.hat,
+      accent: heard.accent,
+      phrase: Math.floor(beat / PHRASE),
+      build: drawIn * drawIn * (3 - 2 * drawIn),
+      drop: inPhrase < 2 ? Math.pow(1 - inPhrase / 2, 2) : 0,
+      strobe: time.open ? strobeAt(beat, bpm) : 0,
+      open: time.open,
+      zone,
+      time,
+      camera,
+    });
     // a venue may have hidden the rooms that cannot be seen from here; nobody in them is moved
     for (const c of people) if (shown(c.mesh)) c.update(t, beat);
     // Deep inside nothing of the city can be seen, so it is not drawn (or put through the shadow passes).
